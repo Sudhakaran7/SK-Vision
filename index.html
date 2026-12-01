@@ -34,6 +34,12 @@ html,body{margin:0;height:100%;background:#000;color:var(--ink);font:16px/1.45 -
 button{font:600 18px/1 inherit;color:var(--ink);background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.16);border-radius:999px;min-height:54px;padding:0 20px;cursor:pointer;transition:transform .12s,background .12s}
 button.hover{background:rgba(94,224,255,.25);border-color:var(--acc)}
 button.flash{transform:scale(.92);background:var(--acc);color:#001018}
+.wbar,.wlinks{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.wbar{margin-bottom:10px}.wlinks{margin-top:10px}
+.btn{display:inline-flex;align-items:center;font:600 18px/1 inherit;color:var(--ink);text-decoration:none;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.16);border-radius:999px;min-height:54px;padding:0 20px}
+.wbox{position:relative;height:540px;border-radius:16px;overflow:hidden;background:#fff}
+.wbox iframe{position:relative;z-index:1;width:100%;height:100%;border:0;display:block;background:transparent}
+.wtip{position:absolute;inset:auto 16px 16px;z-index:0;color:#334;font-size:17px;text-align:center}
 .info h2{margin:2px 4px 10px;font-size:24px;line-height:1.1}
 .info p{margin:0 4px 9px;font-size:17px;color:#cdd5ea}
 .info b{color:var(--acc)}
@@ -57,7 +63,7 @@ button.flash{transform:scale(.92);background:var(--acc);color:#001018}
 #menu h3{margin:4px 0 0;font-size:15px;color:#aab4cc;font-weight:600}
 .row{display:flex;gap:8px;flex-wrap:wrap}
 button.sel{border-color:var(--acc);color:var(--acc)}
-#url{flex:1;min-width:0;font:16px inherit;color:var(--ink);background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);border-radius:14px;padding:0 14px;min-height:54px}
+#url,#wurl{flex:1;min-width:0;font:16px inherit;color:var(--ink);background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);border-radius:14px;padding:0 14px;min-height:54px}
 .tbar{pointer-events:auto;position:absolute;left:12px;right:12px;top:max(56px,calc(env(safe-area-inset-top) + 46px));display:flex;gap:8px;flex-wrap:wrap;justify-content:center;background:var(--glass);border-radius:22px;padding:10px;max-width:520px;margin:auto}
 .sw{width:54px;padding:0;border:3px solid rgba(255,255,255,.25)}
 .sw.sel{border-color:#fff}
@@ -100,6 +106,8 @@ button.sel{border-color:var(--acc);color:var(--acc)}
     <div class="row"><button data-act="draw">Air draw</button><button data-act="game">Pop game</button><button data-act="obj">Add 3D object</button></div>
     <h3>World</h3>
     <div class="row"><button data-act="room" id="bRoom" class="sel">My room</button><button data-act="space" id="bSpace">Space</button></div>
+    <h3>Browser</h3>
+    <div class="row"><input id="wurl" placeholder="Website or search" inputmode="url" autocomplete="off" autocapitalize="off"><button data-act="wOpenUrl">Open</button></div>
     <h3>Screens</h3>
     <div class="row"><button data-act="recenter">Bring all here</button><button data-act="wx" id="bWx">Hide weather</button><button data-act="clearObj">Remove 3D objects</button><button data-act="skel">Hide hands</button></div>
     <h3>Play a YouTube link</h3>
@@ -194,6 +202,20 @@ const info = makePanel(`
   <p><b>Pinch + hold</b> on a screen to move it, on a 3D object to spin it</p>
   <p><b>Both hands pinching</b>, pull apart to resize</p>
   <p><b>Open palm, hold still</b> for the menu</p>`, 400, 'info');
+const web = makePanel(`
+  <div class="wbar"><button data-act="wBack">Back</button><button data-act="wReload">Reload</button>
+    <a class="btn wOpen" target="_blank" rel="noopener">Open in Safari</a><button data-act="wClose">Close</button></div>
+  <div class="wbox"><iframe class="wf" referrerpolicy="no-referrer"></iframe><div class="wtip">Blank page? That site blocks being opened inside other apps. Tap "Open in Safari".</div></div>
+  <div class="wlinks">${[['Wikipedia','https://en.m.wikipedia.org/wiki/Virtual_reality'],['Maps','https://maps.google.com/maps?q=Coimbatore&output=embed'],['Spotify','https://open.spotify.com/embed/playlist/37i9dQZF1DXcBWIGoYBM5M'],['OpenStreetMap','https://www.openstreetmap.org/export/embed.html?bbox=76.90,10.98,77.02,11.06&layer=mapnik'],['Hacker News','https://news.ycombinator.com/'],['Example','https://example.com/']]
+    .map(([n, u]) => `<button data-act="wGo" data-u="${u}">${n}</button>`).join('')}</div>`, 720, 'webp', 1600);
+web.element.hidden = true;
+const webHist = [];
+function openWeb(u, push = true){
+  if (!/^https?:\/\//i.test(u)) u = /\.[a-z]{2,}(\/|$)/i.test(u) && !/\s/.test(u) ? 'https://' + u : 'https://en.m.wikipedia.org/w/index.php?search=' + encodeURIComponent(u);
+  if (push) webHist.push(u);
+  q(web, '.wf').src = u; q(web, '.wOpen').href = u; toast('Loading… if it stays blank, tap Open in Safari');
+  if (web.element.hidden){ web.element.hidden = false; place(web, flatFwd().applyAxisAngle(UP, -0.7), web.userData.dist); }
+}
 const clock = makePanel(`<div class="clk"><b class="t">--:--</b><span class="d"></span></div>`, 330, 'clockp');
 const wx = makePanel(`<div class="wx"><div class="wxTop"><b class="wxT">--°</b><span class="wxI">⛅</span></div>
   <div id="wxC" class="wxC">Getting weather…</div><div class="sub wxL"></div><div class="hrs wxH"></div></div>`, 380, 'wxp');
@@ -209,7 +231,8 @@ function place(o, dir, dist){ o.position.copy(dir).normalize().multiplyScalar(di
 function layout(){
   const f = flatFwd();
   place(vid, f, vid.userData.dist);
-  place(info, f.clone().applyAxisAngle(UP, -0.66), info.userData.dist);
+  place(info, f.clone().applyAxisAngle(UP, -1.3), info.userData.dist);
+  place(web, f.clone().applyAxisAngle(UP, -0.7), web.userData.dist);
   place(clock, f.clone().applyAxisAngle(UP, 0.6).add(new THREE.Vector3(0, .22, 0)), clock.userData.dist);
   place(wx, f.clone().applyAxisAngle(UP, 0.6).add(new THREE.Vector3(0, -.2, 0)), wx.userData.dist);
 }
@@ -452,6 +475,11 @@ const acts = {
   mute: () => { ytCmd(muted ? 'unMute' : 'mute'); muted = !muted; syncBtns(); if (!muted) toast('Still silent? Tap the video itself once, and check the iPhone silent mode'); },
   closer: () => resizeP(vid, 0.82), farther: () => resizeP(vid, 1.22),
   room: () => setWorld('room'), space: () => setWorld('space'),
+  wGo: e => { openWeb(e.dataset.u); },
+  wOpenUrl: () => { const v = $('#wurl').value.trim(); if (!v) return toast('Type a website or a search'); openWeb(v); toggleMenu(false); },
+  wBack: () => { if (webHist.length > 1){ webHist.pop(); openWeb(webHist[webHist.length - 1], false); } else toast('Nothing to go back to'); },
+  wReload: () => { const f = q(web, '.wf'); if (f.src) f.src = f.src; },
+  wClose: () => { web.element.hidden = true; },
   recenter: () => { layout(); objects.forEach((o, i) => o.position.copy(flatFwd().applyAxisAngle(UP, (i - (objects.length - 1) / 2) * .35)).multiplyScalar(900)); toast('Moved everything in front of you'); },
   skel: e => { showSkel = !showSkel; e.textContent = showSkel ? 'Hide hands' : 'Show hands'; },
   wx: e => { wx.element.hidden = !wx.element.hidden; e.textContent = wx.element.hidden ? 'Show weather' : 'Hide weather'; },
@@ -550,13 +578,18 @@ const cur = {x: 0, y: 0, on: false};
 let pinching = false, hoverEl = null, pend = null;
 let palmT = 0, palmPos = null, palmLock = false;
 let dwellEl = null, dwellT = 0, dwellDone = null;
-function pick(x, y){ const el = document.elementFromPoint(x, y); return el ? el.closest('[data-act]') : null; }
+function pick(x, y){
+  const el = document.elementFromPoint(x, y), b = el ? el.closest('[data-act]') : null;
+  if (b && mode !== 'ui' && !b.closest('#hud')) return null;   // drawing/game: screens ignore your hand
+  return b;
+}
 function setHover(el){ if (el === hoverEl) return; hoverEl && hoverEl.classList.remove('hover'); hoverEl = el; el && el.classList.add('hover'); }
 function pinchStart(size){
   pinching = true;
   const t = hoverEl || pick(cur.x, cur.y);        // sticky: use what you were aiming at before fingers closed
   if (t){ run(t); return; }
   if (mode === 'draw'){ stroke = {c: penColor, pts: [penPoint(cur.x, cur.y, size)]}; strokes.push(stroke); return; }
+  if (mode !== 'ui') return;
   const o = objAt(cur.x, cur.y);
   if (o){ startDrag('obj', o, cur.x, cur.y); return; }
   const p = panelAt(cur.x, cur.y);

@@ -21,6 +21,10 @@ html,body{margin:0;height:100%;background:#000;color:var(--ink);font:16px/1.45 -
 #world{position:fixed;inset:0;z-index:2}
 #world>div{pointer-events:none}
 .panel{pointer-events:auto;background:var(--glass);border:1px solid rgba(255,255,255,.14);border-radius:26px;padding:14px;color:var(--ink);box-shadow:0 30px 80px rgba(0,0,0,.45)}
+.panel{touch-action:none;transition:outline-color .15s;outline:3px solid transparent;outline-offset:4px}
+.panel.aim{outline-color:rgba(94,224,255,.45)}
+.panel.held{outline-color:var(--acc);box-shadow:0 40px 110px rgba(0,0,0,.6),0 0 0 1px var(--acc)}
+.clk{display:grid;gap:2px;padding:6px 10px}.clk b{font-size:64px;line-height:1;font-weight:700;letter-spacing:-.03em}.clk span{font-size:19px;color:#cdd5ea}
 .scr{border-radius:16px;overflow:hidden;background:#000;aspect-ratio:16/9}
 .scr iframe{width:100%;height:100%;border:0;display:block}
 .grab{height:40px;display:flex;align-items:center;justify-content:center;touch-action:none;cursor:grab}
@@ -129,10 +133,11 @@ function updCam(){
 }
 
 /* ---------- floating panels ---------- */
+const panels = [];
 function makePanel(html, w, cls){
   const el = document.createElement('div');
   el.className = 'panel ' + (cls || ''); el.style.width = w + 'px'; el.innerHTML = html;
-  const o = new CSS3DObject(el); o.userData.dist = 1500; el._obj = o; scene.add(o); return o;
+  const o = new CSS3DObject(el); o.userData.dist = 1500; el._obj = o; scene.add(o); panels.push(o); return o;
 }
 const vid = makePanel(`
   <div class="scr"><iframe id="yt" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>
@@ -144,12 +149,21 @@ const vid = makePanel(`
 const info = makePanel(`
   <h2>Hand controls</h2>
   <p><b>Pinch</b> thumb + index to click a button</p>
-  <p><b>Pinch the white bar</b> and move to drag a screen</p>
-  <p><b>Pinch the video</b> to play or pause</p>
+  <p><b>Pinch + hold anywhere</b> on a screen, then move your hand to drag it</p>
+  <p><b>Pinch with both hands</b> while holding, pull apart to resize</p>
+  <p><b>Quick pinch on the video</b> to play or pause</p>
   <p><b>Open palm, hold still</b> to open the menu</p>
   <p>Finger taps work too.</p>
   <div class="grab"></div>`, 400, 'info');
 info.userData.dist = 1600;
+const clock = makePanel(`<div class="clk"><b id="clkT">--:--</b><span id="clkD"></span></div>`, 330, 'clockp');
+clock.userData.dist = 1600;
+function tickClock(){
+  const d = new Date();
+  clock.element.querySelector('#clkT').textContent = d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+  clock.element.querySelector('#clkD').textContent = d.toLocaleDateString([], {weekday: 'long', day: 'numeric', month: 'short'});
+}
+tickClock(); setInterval(tickClock, 5000);
 
 const UP = new THREE.Vector3(0,1,0);
 function fwd(){ return new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion); }
@@ -157,7 +171,8 @@ function place(o, dir, dist){ o.position.copy(dir).normalize().multiplyScalar(di
 function layout(){
   const f = fwd(); f.y *= 0.5; f.normalize();
   place(vid, f, vid.userData.dist);
-  place(info, f.clone().applyAxisAngle(UP, 0.62), info.userData.dist);
+  place(info, f.clone().applyAxisAngle(UP, -0.62), info.userData.dist);
+  place(clock, f.clone().applyAxisAngle(UP, 0.55).add(new THREE.Vector3(0, .18, 0)), clock.userData.dist);
 }
 function resizeP(o, k){
   o.userData.dist = THREE.MathUtils.clamp(o.userData.dist * k, 420, 3000);
@@ -249,22 +264,49 @@ function run(b){
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) run(b); });
 
-/* touch drag on the grab bars */
+/* dragging: grab a whole screen (hit-tested by projecting its corners, not by tiny DOM targets) */
 let drag = null;
-function startDrag(grab){
-  const p = grab.closest('.panel'), o = p._obj;
-  o.userData.gy = p.offsetHeight / 2 - (grab.offsetTop + grab.offsetHeight / 2);
-  grab.classList.add('on'); drag = {o, grab};
+const tv = new THREE.Vector3();
+function scrOf(v){ tv.copy(v).project(camera); return [(tv.x + 1) / 2 * W, (1 - tv.y) / 2 * H, tv.z]; }
+function inQuad(x, y, q){
+  let s = 0;
+  for (let i = 0; i < 4; i++){
+    const a = q[i], b = q[(i + 1) % 4], c = (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]);
+    if (c){ if (!s) s = Math.sign(c); else if (Math.sign(c) !== s) return false; }
+  }
+  return true;
 }
-function endDrag(){ if (drag){ drag.grab.classList.remove('on'); drag = null; } }
+function panelAt(x, y){
+  let best = null;
+  for (const o of panels){
+    const el = o.element, w = el.offsetWidth / 2 + 30, h = el.offsetHeight / 2 + 30;
+    if (!w || !h) continue;
+    const q = [[-w, h], [w, h], [w, -h], [-w, -h]].map(([a, b]) => scrOf(o.localToWorld(new THREE.Vector3(a, b, 0))));
+    if (q.some(p => p[2] > 1 || !isFinite(p[0]))) continue;
+    if (inQuad(x, y, q)){ const c = scrOf(o.position), d = Math.hypot(c[0] - x, c[1] - y); if (!best || d < best.d) best = {o, d}; }
+  }
+  return best && best.o;
+}
+function startDrag(o, x, y){
+  const c = scrOf(o.position);
+  drag = {o, ox: c[0] - x, oy: c[1] - y, span0: 0, dist0: o.userData.dist};
+  o.element.classList.add('held');
+}
+function endDrag(){ if (drag){ drag.o.element.classList.remove('held'); drag = null; } }
 function dragTo(x, y){
-  const v = new THREE.Vector3(x / W * 2 - 1, -(y / H) * 2 + 1, 0.5).unproject(camera).sub(camera.position);
+  const sx = x + drag.ox, sy = y + drag.oy;
+  const v = new THREE.Vector3(sx / W * 2 - 1, -(sy / H) * 2 + 1, 0.5).unproject(camera).sub(camera.position);
   place(drag.o, v, drag.o.userData.dist);
-  drag.o.translateY(-drag.o.userData.gy);
 }
-document.addEventListener('pointerdown', e => { const g = e.target.closest('.grab'); if (g){ startDrag(g); e.preventDefault(); } });
-document.addEventListener('pointermove', e => { if (drag && !pinching) dragTo(e.clientX, e.clientY); });
-document.addEventListener('pointerup', () => { if (!pinching) endDrag(); });
+/* finger fallback: drag a screen by touching any non-button part of it */
+let touchDrag = false;
+document.addEventListener('pointerdown', e => {
+  if (e.target.closest('[data-act],input,iframe')) return;
+  const p = e.target.closest('.panel'); if (!p) return;
+  startDrag(p._obj, e.clientX, e.clientY); touchDrag = true; e.preventDefault();
+});
+document.addEventListener('pointermove', e => { if (drag && touchDrag) dragTo(e.clientX, e.clientY); });
+document.addEventListener('pointerup', () => { if (touchDrag){ endDrag(); touchDrag = false; } });
 
 /* ---------- hand tracking ---------- */
 let hl = null, res = null, lastT = -1, frames = 0, fps = 0, fpsT = performance.now();
@@ -300,14 +342,19 @@ function setHover(el){
   if (el === hoverEl) return;
   hoverEl && hoverEl.classList.remove('hover'); hoverEl = el; el && el.classList.add('hover');
 }
+let pend = null;
 function pinchStart(){
   pinching = true;
-  const t = pick(cur.x, cur.y); if (!t) return;
-  if (t.classList.contains('grab')) startDrag(t);
-  else if (t.dataset && t.dataset.act) run(t);
-  else acts.play();
+  const t = pick(cur.x, cur.y);
+  if (t && t.dataset && t.dataset.act){ run(t); return; }      // buttons: instant click
+  const o = panelAt(cur.x, cur.y);
+  if (o) pend = {o, x: cur.x, y: cur.y, t: performance.now(), video: o === vid && !(t && t.closest('.bar'))};
 }
-function pinchEnd(){ pinching = false; endDrag(); }
+function pinchEnd(){
+  pinching = false;
+  if (pend && !drag && pend.video && performance.now() - pend.t < 350) acts.play();  // quick pinch on video
+  pend = null; endDrag();
+}
 
 function drawHand(P, size){
   hx.beginPath(); PALM.forEach((i, k) => k ? hx.lineTo(...P[i]) : hx.moveTo(...P[i])); hx.closePath();
@@ -337,8 +384,21 @@ function handle(dt){
 
   if (!pinching && pd < .28) pinchStart();
   else if (pinching && pd > .45) pinchEnd();
-  if (drag && pinching) dragTo(cur.x, cur.y);
+  // pinch held 0.25s or moved -> grab the screen
+  if (pend && !drag && (dist([cur.x, cur.y], [pend.x, pend.y]) > 18 || performance.now() - pend.t > 250)) startDrag(pend.o, pend.x, pend.y);
+  if (drag && pinching){
+    // second hand pinching too -> resize by pulling hands apart
+    const H2 = hands[1] && hands[1].map(toScr);
+    if (H2 && dist(H2[4], H2[8]) / (dist(H2[0], H2[9]) || 1) < .32){
+      const span = dist([cur.x, cur.y], [(H2[4][0] + H2[8][0]) / 2, (H2[4][1] + H2[8][1]) / 2]);
+      if (!drag.span0){ drag.span0 = span; drag.dist0 = drag.o.userData.dist; }
+      drag.o.userData.dist = THREE.MathUtils.clamp(drag.dist0 * drag.span0 / Math.max(span, 30), 420, 3000);
+    } else drag.span0 = 0;
+    dragTo(cur.x, cur.y);
+  }
   if (!pinching) setHover(pick(cur.x, cur.y));
+  const over = !pinching && panelAt(cur.x, cur.y);
+  for (const o of panels) o.element.classList.toggle('aim', o === over);
 
   // open palm held still -> menu
   const open = pd > .6 && [[8,6],[12,10],[16,14],[20,18]].every(([t, p]) => dist(P[0], P[t]) > dist(P[0], P[p]) * 1.12);

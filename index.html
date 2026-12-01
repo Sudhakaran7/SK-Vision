@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>SK Vision</title>
+<style>
+/* VOICE: playful tech demo, Quest-like calm glass
+   IDEA: a mixed-reality headset home screen living in your room
+   PICTURE: floating glass screens over the live camera, ghost hands
+   COLOUR and TYPE: near-black glass, white ink, cyan #5ee0ff accent; system UI font
+   LAYOUT: full-bleed camera, 3D panels, small HUD chip + menu sheet */
+:root{--acc:#5ee0ff;--glass:rgba(18,20,28,.78);--ink:#f4f7ff}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#000;color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif;overflow:hidden;overscroll-behavior:none}
+#cam,#env,#hands{position:fixed;inset:0;width:100%;height:100%}
+#cam{object-fit:cover;transition:opacity .5s}
+#env{display:none}
+#hands{pointer-events:none;z-index:3}
+#world{position:fixed;inset:0;z-index:2}
+#world>div{pointer-events:none}
+.panel{pointer-events:auto;background:var(--glass);border:1px solid rgba(255,255,255,.14);border-radius:26px;padding:14px;color:var(--ink);box-shadow:0 30px 80px rgba(0,0,0,.45)}
+.scr{border-radius:16px;overflow:hidden;background:#000;aspect-ratio:16/9}
+.scr iframe{width:100%;height:100%;border:0;display:block}
+.grab{height:40px;display:flex;align-items:center;justify-content:center;touch-action:none;cursor:grab}
+.grab::after{content:"";width:150px;height:9px;border-radius:9px;background:rgba(255,255,255,.45);transition:.15s}
+.grab.hover::after,.grab.on::after{background:var(--acc);width:190px}
+.bar{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+button{font:600 17px/1 inherit;color:var(--ink);background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.16);border-radius:999px;min-height:48px;padding:0 18px;cursor:pointer;transition:transform .12s,background .12s}
+button.hover{background:rgba(94,224,255,.25);border-color:var(--acc)}
+button.flash{transform:scale(.92);background:var(--acc);color:#001018}
+.info h2{margin:2px 4px 10px;font-size:24px;line-height:1.1}
+.info p{margin:0 4px 10px;font-size:17px;color:#cdd5ea}
+.info b{color:var(--acc)}
+#hud{position:fixed;inset:0;z-index:4;pointer-events:none;padding:max(12px,env(safe-area-inset-top)) 14px max(14px,env(safe-area-inset-bottom))}
+#chip{display:inline-flex;gap:10px;align-items:center;background:rgba(0,0,0,.5);border-radius:999px;padding:7px 14px;font-size:13px;color:#dfe6f5}
+#chip i{width:9px;height:9px;border-radius:50%;background:#ff5d6c;display:inline-block}
+#chip i.ok{background:#3dff9a}
+#menuBtn{pointer-events:auto;position:absolute;right:14px;bottom:max(18px,env(safe-area-inset-bottom));background:var(--glass);min-height:56px;padding:0 24px}
+#menu{pointer-events:auto;position:absolute;left:12px;right:12px;bottom:max(86px,calc(env(safe-area-inset-bottom) + 76px));background:var(--glass);border:1px solid rgba(255,255,255,.14);border-radius:26px;padding:16px;display:grid;gap:12px;max-width:520px;margin:auto}
+#menu[hidden]{display:none}
+#menu h3{margin:0;font-size:15px;color:#aab4cc;font-weight:600}
+#menu .row{display:flex;gap:8px;flex-wrap:wrap}
+#menu button.sel{border-color:var(--acc);color:var(--acc)}
+#url{flex:1;min-width:0;font:16px inherit;color:var(--ink);background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);border-radius:14px;padding:0 14px;min-height:48px}
+#toast{position:absolute;left:50%;top:70px;transform:translateX(-50%);background:rgba(0,0,0,.7);padding:10px 16px;border-radius:14px;font-size:15px;opacity:0;transition:opacity .3s;white-space:nowrap}
+#start{position:fixed;inset:0;z-index:9;display:grid;place-items:center;padding:24px;background:radial-gradient(120% 80% at 50% 0%,#12324a 0%,#05070c 60%)}
+#start .card{max-width:440px;text-align:left}
+#start h1{font-size:46px;line-height:1.02;margin:0 0 12px;letter-spacing:-.02em}
+#start h1 span{color:var(--acc)}
+#start p{color:#c3cce0;margin:0 0 14px;font-size:17px}
+#start ul{margin:0 0 22px;padding-left:20px;color:#c3cce0}
+#go{width:100%;min-height:58px;font-size:19px;background:var(--acc);color:#001018;border:0}
+#st{margin-top:14px;font-size:15px;color:#9fe9ff;min-height:22px}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head>
+<body>
+<video id="cam" playsinline muted autoplay></video>
+<canvas id="env"></canvas>
+<div id="world"></div>
+<canvas id="hands"></canvas>
+
+<div id="hud">
+  <div id="chip"><i id="dot"></i><span id="chipT">Starting…</span></div>
+  <div id="toast"></div>
+  <div id="menu" hidden>
+    <h3>World</h3>
+    <div class="row"><button data-act="room" id="bRoom" class="sel">My room</button><button data-act="space" id="bSpace">Space</button></div>
+    <h3>Screens</h3>
+    <div class="row"><button data-act="recenter">Bring screens here</button><button data-act="skel">Hide hands</button></div>
+    <h3>Play a YouTube link</h3>
+    <div class="row"><input id="url" placeholder="Paste a YouTube link" inputmode="url" autocomplete="off"><button data-act="load">Play</button></div>
+    <div class="row"><button data-act="close">Close menu</button></div>
+  </div>
+  <button id="menuBtn" data-act="menu">Menu</button>
+</div>
+
+<div id="start">
+  <div class="card">
+    <h1>SK <span>Vision</span></h1>
+    <p>Your iPhone as a mini mixed-reality headset. Camera passthrough, hand tracking and floating screens, all in the browser.</p>
+    <ul>
+      <li>Open this in Safari and allow camera + motion</li>
+      <li>Hold the phone in one hand, and keep your other hand in front of the back camera</li>
+      <li>Good light makes hand tracking much better</li>
+    </ul>
+    <button id="go">Start</button>
+    <div id="st"></div>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import {CSS3DRenderer, CSS3DObject} from 'three/addons/renderers/CSS3DRenderer.js';
+{
+const $ = s => document.querySelector(s);
+const cam = $('#cam'), env = $('#env'), hc = $('#hands');
+const hx = hc.getContext('2d'), ex = env.getContext('2d');
+let W = innerWidth, H = innerHeight;
+const DPR = Math.min(devicePixelRatio || 1, 2);
+
+const camera = new THREE.PerspectiveCamera(66, W / H, 1, 20000);
+const scene = new THREE.Scene();
+const renderer = new CSS3DRenderer();
+$('#world').appendChild(renderer.domElement);
+function resize(){
+  W = innerWidth; H = innerHeight;
+  camera.aspect = W / H; camera.updateProjectionMatrix();
+  renderer.setSize(W, H);
+  for (const c of [hc, env]){ c.width = W * DPR; c.height = H * DPR; }
+  hx.setTransform(DPR,0,0,DPR,0,0); ex.setTransform(DPR,0,0,DPR,0,0);
+}
+addEventListener('resize', resize); resize();
+
+/* ---------- phone motion -> camera direction ---------- */
+let ori = null, motionOK = false;
+const qT = new THREE.Quaternion(), qz = new THREE.Quaternion(), E = new THREE.Euler();
+const q1 = new THREE.Quaternion(-Math.SQRT1_2, 0, 0, Math.SQRT1_2), Z = new THREE.Vector3(0,0,1);
+addEventListener('deviceorientation', e => { if (e.alpha != null) ori = e; });
+function updCam(){
+  if (!ori) return;
+  const d = Math.PI / 180;
+  const so = ((screen.orientation && screen.orientation.angle) || window.orientation || 0) * d;
+  E.set(ori.beta * d, ori.alpha * d, -ori.gamma * d, 'YXZ');
+  qT.setFromEuler(E); qT.multiply(q1); qT.multiply(qz.setFromAxisAngle(Z, -so));
+  camera.quaternion.slerp(qT, 0.4);
+}
+
+/* ---------- floating panels ---------- */
+function makePanel(html, w, cls){
+  const el = document.createElement('div');
+  el.className = 'panel ' + (cls || ''); el.style.width = w + 'px'; el.innerHTML = html;
+  const o = new CSS3DObject(el); o.userData.dist = 1500; el._obj = o; scene.add(o); return o;
+}
+const vid = makePanel(`
+  <div class="scr"><iframe id="yt" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>
+  <div class="grab"></div>
+  <div class="bar">
+    <button data-act="back">−10s</button><button data-act="play" id="playB">Play</button><button data-act="fwd">+10s</button>
+    <button data-act="mute" id="muteB">Sound on</button><button data-act="closer">Bigger</button><button data-act="farther">Smaller</button>
+  </div>`, 760);
+const info = makePanel(`
+  <h2>Hand controls</h2>
+  <p><b>Pinch</b> thumb + index to click a button</p>
+  <p><b>Pinch the white bar</b> and move to drag a screen</p>
+  <p><b>Pinch the video</b> to play or pause</p>
+  <p><b>Open palm, hold still</b> to open the menu</p>
+  <p>Finger taps work too.</p>
+  <div class="grab"></div>`, 400, 'info');
+info.userData.dist = 1600;
+
+const UP = new THREE.Vector3(0,1,0);
+function fwd(){ return new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion); }
+function place(o, dir, dist){ o.position.copy(dir).normalize().multiplyScalar(dist); o.lookAt(0,0,0); }
+function layout(){
+  const f = fwd(); f.y *= 0.5; f.normalize();
+  place(vid, f, vid.userData.dist);
+  place(info, f.clone().applyAxisAngle(UP, 0.62), info.userData.dist);
+}
+function resizeP(o, k){
+  o.userData.dist = THREE.MathUtils.clamp(o.userData.dist * k, 420, 3000);
+  place(o, o.position.clone(), o.userData.dist);
+}
+
+/* ---------- YouTube via the embed's postMessage API ---------- */
+let ytState = -1, ytTime = 0, muted = true;
+const yt = () => vid.element.querySelector('#yt');
+function ytCmd(func, args = []){ yt().contentWindow && yt().contentWindow.postMessage(JSON.stringify({event:'command', func, args}), '*'); }
+function loadYT(id){
+  const f = yt(); muted = true; ytState = -1; ytTime = 0;
+  const origin = location.origin && location.origin !== 'null' ? '&origin=' + encodeURIComponent(location.origin) : '';
+  f.onload = () => f.contentWindow.postMessage(JSON.stringify({event:'listening', id:1, channel:'widget'}), '*');
+  f.src = `https://www.youtube.com/embed/${id}?enablejsapi=1&playsinline=1&rel=0&mute=1${origin}`;
+  syncBtns();
+}
+addEventListener('message', e => {
+  if (!/youtube/.test(e.origin)) return;
+  let d; try { d = JSON.parse(e.data); } catch { return; }
+  const i = d && d.info; if (!i || typeof i !== 'object') return;
+  if ('playerState' in i) ytState = i.playerState;
+  if ('currentTime' in i) ytTime = i.currentTime;
+  if ('muted' in i) muted = i.muted;
+  syncBtns();
+});
+function syncBtns(){
+  vid.element.querySelector('#playB').textContent = ytState === 1 ? 'Pause' : 'Play';
+  vid.element.querySelector('#muteB').textContent = muted ? 'Sound on' : 'Mute';
+}
+function parseId(s){
+  s = (s || '').trim();
+  const m = s.match(/(?:v=|youtu\.be\/|shorts\/|embed\/|live\/)([\w-]{11})/);
+  return m ? m[1] : (/^[\w-]{11}$/.test(s) ? s : null);
+}
+
+/* ---------- environments ---------- */
+let mode = 'room', showSkel = true;
+const stars = Array.from({length: 1400}, () => ({
+  v: new THREE.Vector3().randomDirection().multiplyScalar(8000), s: Math.random() * 1.6 + .3, a: Math.random() * .7 + .3
+}));
+const nebulas = [[0.6,0.2,-1,'94,224,255'],[-1,0.4,0.2,'190,110,255'],[0.2,-0.3,1,'255,120,170'],[0,1,0,'80,140,255']]
+  .map(([x,y,z,c]) => ({v: new THREE.Vector3(x,y,z).normalize().multiplyScalar(8000), c}));
+const pv = new THREE.Vector3();
+function drawEnv(){
+  ex.fillStyle = '#03050b'; ex.fillRect(0,0,W,H);
+  for (const n of nebulas){
+    pv.copy(n.v).project(camera); if (pv.z > 1 || !isFinite(pv.x) || !isFinite(pv.y) || Math.abs(pv.x) > 6 || Math.abs(pv.y) > 6) continue;
+    const x = (pv.x + 1) / 2 * W, y = (1 - pv.y) / 2 * H, r = Math.max(W, H) * .9;
+    const g = ex.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, `rgba(${n.c},.32)`); g.addColorStop(1, `rgba(${n.c},0)`);
+    ex.fillStyle = g; ex.fillRect(0,0,W,H);
+  }
+  ex.fillStyle = '#fff';
+  for (const s of stars){
+    pv.copy(s.v).project(camera);
+    if (pv.z > 1 || pv.x < -1.05 || pv.x > 1.05 || pv.y < -1.05 || pv.y > 1.05) continue;
+    ex.globalAlpha = s.a; ex.fillRect((pv.x + 1) / 2 * W, (1 - pv.y) / 2 * H, s.s, s.s);
+  }
+  ex.globalAlpha = 1;
+}
+function setEnv(m){
+  mode = m;
+  cam.style.opacity = m === 'room' ? 1 : 0;
+  env.style.display = m === 'space' ? 'block' : 'none';
+  $('#bRoom').classList.toggle('sel', m === 'room'); $('#bSpace').classList.toggle('sel', m === 'space');
+}
+
+/* ---------- actions (finger tap or hand pinch) ---------- */
+const menu = $('#menu');
+function toggleMenu(v){ menu.hidden = v === undefined ? !menu.hidden : !v; }
+let toastT;
+function toast(t){ const el = $('#toast'); el.textContent = t; el.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => el.style.opacity = 0, 1800); }
+const acts = {
+  menu: () => toggleMenu(), close: () => toggleMenu(false),
+  play: () => ytCmd(ytState === 1 ? 'pauseVideo' : 'playVideo'),
+  back: () => ytCmd('seekTo', [Math.max(0, ytTime - 10), true]),
+  fwd: () => ytCmd('seekTo', [ytTime + 10, true]),
+  mute: () => { ytCmd(muted ? 'unMute' : 'mute'); muted = !muted; syncBtns(); if (!muted) toast('No sound? Tap the video once with your finger'); },
+  closer: () => resizeP(vid, 0.82), farther: () => resizeP(vid, 1.22),
+  room: () => setEnv('room'), space: () => setEnv('space'),
+  recenter: () => { layout(); toast('Screens moved in front of you'); },
+  skel: e => { showSkel = !showSkel; e.textContent = showSkel ? 'Hide hands' : 'Show hands'; },
+  load: () => { const id = parseId($('#url').value); if (!id) return toast('That does not look like a YouTube link'); loadYT(id); toggleMenu(false); toast('Loaded. Pinch Play'); }
+};
+function run(b){
+  b.classList.add('flash'); setTimeout(() => b.classList.remove('flash'), 180);
+  const f = acts[b.dataset.act]; f && f(b);
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) run(b); });
+
+/* touch drag on the grab bars */
+let drag = null;
+function startDrag(grab){
+  const p = grab.closest('.panel'), o = p._obj;
+  o.userData.gy = p.offsetHeight / 2 - (grab.offsetTop + grab.offsetHeight / 2);
+  grab.classList.add('on'); drag = {o, grab};
+}
+function endDrag(){ if (drag){ drag.grab.classList.remove('on'); drag = null; } }
+function dragTo(x, y){
+  const v = new THREE.Vector3(x / W * 2 - 1, -(y / H) * 2 + 1, 0.5).unproject(camera).sub(camera.position);
+  place(drag.o, v, drag.o.userData.dist);
+  drag.o.translateY(-drag.o.userData.gy);
+}
+document.addEventListener('pointerdown', e => { const g = e.target.closest('.grab'); if (g){ startDrag(g); e.preventDefault(); } });
+document.addEventListener('pointermove', e => { if (drag && !pinching) dragTo(e.clientX, e.clientY); });
+document.addEventListener('pointerup', () => { if (!pinching) endDrag(); });
+
+/* ---------- hand tracking ---------- */
+let hl = null, res = null, lastT = -1, frames = 0, fps = 0, fpsT = performance.now();
+const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+const PALM = [0,1,5,9,13,17];
+const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+function toScr(p){
+  const vw = cam.videoWidth, vh = cam.videoHeight, s = Math.max(W / vw, H / vh);
+  return [p.x * vw * s + (W - vw * s) / 2, p.y * vh * s + (H - vh * s) / 2];
+}
+async function loadHands(st){
+  const base = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+  const {FilesetResolver, HandLandmarker} = await import(base + '/vision_bundle.mjs');
+  const files = await FilesetResolver.forVisionTasks(base + '/wasm');
+  const opts = d => ({baseOptions: {modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task', delegate: d},
+    runningMode: 'VIDEO', numHands: 2, minHandDetectionConfidence: .5, minTrackingConfidence: .5});
+  try { hl = await HandLandmarker.createFromOptions(files, opts('GPU')); }
+  catch { st('GPU busy, using CPU…'); hl = await HandLandmarker.createFromOptions(files, opts('CPU')); }
+}
+function track(now){
+  if (!hl || cam.readyState < 2 || cam.currentTime === lastT) return;
+  lastT = cam.currentTime;
+  try { res = hl.detectForVideo(cam, now); frames++; } catch {}
+}
+
+const cur = {x: 0, y: 0, on: false};
+let pinching = false, hoverEl = null, palmT = 0, palmPos = null, palmLock = false;
+function pick(x, y){
+  const el = document.elementFromPoint(x, y);
+  return el ? el.closest('[data-act],.grab,.scr,iframe') : null;
+}
+function setHover(el){
+  if (el === hoverEl) return;
+  hoverEl && hoverEl.classList.remove('hover'); hoverEl = el; el && el.classList.add('hover');
+}
+function pinchStart(){
+  pinching = true;
+  const t = pick(cur.x, cur.y); if (!t) return;
+  if (t.classList.contains('grab')) startDrag(t);
+  else if (t.dataset && t.dataset.act) run(t);
+  else acts.play();
+}
+function pinchEnd(){ pinching = false; endDrag(); }
+
+function drawHand(P, size){
+  hx.beginPath(); PALM.forEach((i, k) => k ? hx.lineTo(...P[i]) : hx.moveTo(...P[i])); hx.closePath();
+  hx.fillStyle = 'rgba(210,220,255,.18)'; hx.fill();
+  hx.lineCap = hx.lineJoin = 'round';
+  hx.strokeStyle = 'rgba(210,220,255,.3)'; hx.lineWidth = size * .2;
+  hx.beginPath(); for (const [a, b] of BONES){ hx.moveTo(...P[a]); hx.lineTo(...P[b]); } hx.stroke();
+  hx.strokeStyle = 'rgba(255,255,255,.85)'; hx.lineWidth = 1.6; hx.stroke();
+  hx.fillStyle = '#fff'; for (const p of P){ hx.beginPath(); hx.arc(p[0], p[1], 2.6, 0, 7); hx.fill(); }
+}
+function handle(dt){
+  hx.clearRect(0, 0, W, H);
+  const hands = (res && res.landmarks) || [];
+  if (!hands.length){
+    if (pinching) pinchEnd(); cur.on = false; palmT = 0; palmLock = false; setHover(null); return false;
+  }
+  let P0;
+  hands.forEach((lm, i) => {
+    const P = lm.map(toScr); const size = dist(P[0], P[9]);
+    if (showSkel) drawHand(P, size);
+    if (i === 0) P0 = P;
+  });
+  const P = P0, size = dist(P[0], P[9]) || 1, pd = dist(P[4], P[8]) / size;
+  const tx = (P[4][0] + P[8][0]) / 2, ty = (P[4][1] + P[8][1]) / 2;
+  if (!cur.on){ cur.x = tx; cur.y = ty; cur.on = true; }
+  const k = pinching ? .35 : .55; cur.x += (tx - cur.x) * k; cur.y += (ty - cur.y) * k;
+
+  if (!pinching && pd < .28) pinchStart();
+  else if (pinching && pd > .45) pinchEnd();
+  if (drag && pinching) dragTo(cur.x, cur.y);
+  if (!pinching) setHover(pick(cur.x, cur.y));
+
+  // open palm held still -> menu
+  const open = pd > .6 && [[8,6],[12,10],[16,14],[20,18]].every(([t, p]) => dist(P[0], P[t]) > dist(P[0], P[p]) * 1.12);
+  if (open && !pinching && !palmLock){
+    if (palmPos && dist(palmPos, P[9]) < size * .3) palmT += dt; else { palmT = 0; palmPos = P[9]; }
+    if (palmT > .9){ toggleMenu(); palmT = 0; palmLock = true; }
+  } else { palmT = 0; palmPos = null; if (!open) palmLock = false; }
+
+  // ray + cursor
+  const hot = !!hoverEl || pinching;
+  const g = hx.createLinearGradient(P[0][0], P[0][1], cur.x, cur.y);
+  g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(1, hot ? 'rgba(94,224,255,.95)' : 'rgba(255,255,255,.8)');
+  hx.strokeStyle = g; hx.lineWidth = 3; hx.beginPath(); hx.moveTo(...P[0]); hx.lineTo(cur.x, cur.y); hx.stroke();
+  hx.beginPath(); hx.arc(cur.x, cur.y, pinching ? 9 : 15, 0, 7);
+  hx.lineWidth = 3; hx.strokeStyle = hot ? '#5ee0ff' : '#fff'; hx.stroke();
+  if (pinching){ hx.fillStyle = '#5ee0ff'; hx.fill(); }
+  if (palmT > .05){
+    hx.beginPath(); hx.arc(P[9][0], P[9][1], size * .7, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, palmT / .9));
+    hx.strokeStyle = '#5ee0ff'; hx.lineWidth = 6; hx.stroke();
+  }
+  return true;
+}
+
+/* ---------- main loop ---------- */
+let prev = performance.now(), seen = false;
+function loop(now){
+  const dt = Math.min(.1, (now - prev) / 1000); prev = now;
+  updCam(); track(now);
+  seen = handle(dt);
+  if (mode === 'space') drawEnv();
+  renderer.render(scene, camera);
+  if (now - fpsT > 1000){
+    fps = frames; frames = 0; fpsT = now;
+    $('#dot').classList.toggle('ok', seen);
+    $('#chipT').textContent = (hl ? (seen ? 'Hand found' : 'Show your hand') + ` · ${fps} fps` : 'Hands off') + (motionOK && ori ? ' · Motion on' : ' · Motion off');
+  }
+  requestAnimationFrame(loop);
+}
+
+/* ---------- start ---------- */
+$('#go').addEventListener('click', async () => {
+  const stEl = $('#st'), st = t => stEl.textContent = t;
+  $('#go').disabled = true;
+  try {
+    if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function')
+      motionOK = (await DeviceOrientationEvent.requestPermission()) === 'granted';
+    else motionOK = 'DeviceOrientationEvent' in window;
+  } catch { motionOK = false; }
+  try {
+    st('Opening camera…');
+    const s = await navigator.mediaDevices.getUserMedia({audio: false, video: {facingMode: {ideal: 'environment'}, width: {ideal: 1280}, height: {ideal: 720}}});
+    cam.srcObject = s; await cam.play();
+  } catch (e) {
+    st('Camera blocked. Open this link in Safari and allow camera access.'); $('#go').disabled = false; return;
+  }
+  st('Loading hand tracking (about 8 MB)…');
+  try { await loadHands(st); } catch (e) { toast('Hand tracking failed to load. Finger taps still work'); }
+  $('#start').remove();
+  loadYT('aqz-KE-bpKQ');
+  layout(); requestAnimationFrame(loop);
+  setTimeout(layout, 400);
+  if (!motionOK) toast('Motion is off, so screens will not stay put');
+});
+}
+</script>
+</body>
+</html>

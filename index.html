@@ -59,7 +59,20 @@ button.flash{transform:scale(.92);background:var(--acc);color:#001018}
 #chip i.ok{background:#3dff9a}
 #menuBtn{pointer-events:auto;position:absolute;right:14px;bottom:max(18px,env(safe-area-inset-bottom));background:var(--glass);min-height:60px;padding:0 26px}
 #menu{pointer-events:auto;position:absolute;left:12px;right:12px;bottom:max(92px,calc(env(safe-area-inset-bottom) + 82px));background:var(--glass);border:1px solid rgba(255,255,255,.14);border-radius:26px;padding:16px;display:grid;gap:10px;max-width:520px;margin:auto;max-height:calc(100% - 150px);overflow:auto}
-#menu[hidden],.tbar[hidden]{display:none}
+#menu[hidden],.tbar[hidden],#ring[hidden]{display:none}
+#ring{position:absolute;left:0;top:0;width:0;height:0;pointer-events:auto;will-change:transform}
+.app{position:absolute;width:58px;height:58px;margin:-29px 0 0 -29px;min-height:0;padding:0;border-radius:50%;font-size:26px;border:2px solid rgba(255,255,255,.3);color:#fff;box-shadow:0 8px 24px rgba(0,0,0,.4);animation:pop .35s cubic-bezier(.2,1.4,.4,1) both}
+.app span{display:none;position:absolute;top:64px;left:50%;transform:translateX(-50%);font-size:12px;font-weight:600;white-space:nowrap;text-shadow:0 1px 4px #000}
+.app.hover{transform:scale(1.18);border-color:#fff;z-index:2}.app.hover span{display:block;font-size:15px;background:rgba(0,0,0,.7);padding:3px 8px;border-radius:8px}
+@keyframes pop{from{transform:scale(0);opacity:0}}
+.kout{min-height:60px;background:rgba(0,0,0,.45);border-radius:14px;padding:14px 18px;font-size:26px;margin-bottom:10px;display:flex;align-items:center;overflow:hidden;white-space:nowrap}
+.kcar{display:inline-block;width:2px;height:30px;background:var(--acc);margin-left:2px;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.krow{display:flex;gap:6px;justify-content:center;margin-bottom:6px}
+.key{min-width:62px;min-height:62px;padding:0;font-size:24px;border-radius:14px}
+.key.wide{min-width:260px;font-size:18px}
+.kgo{background:var(--acc);color:#001018}
+.krow button:not(.key){min-height:56px}
 #menu h3{margin:4px 0 0;font-size:15px;color:#aab4cc;font-weight:600}
 .row{display:flex;gap:8px;flex-wrap:wrap}
 button.sel{border-color:var(--acc);color:var(--acc)}
@@ -101,6 +114,7 @@ button.sel{border-color:var(--acc);color:var(--acc)}
     <span id="score">0 · 60s</span><button data-act="exitMode">Quit game</button>
   </div>
   <div id="toast"></div>
+  <div id="ring" hidden></div>
   <div id="menu" hidden>
     <h3>Play</h3>
     <div class="row"><button data-act="draw">Air draw</button><button data-act="game">Pop game</button><button data-act="obj">Add 3D object</button></div>
@@ -109,7 +123,7 @@ button.sel{border-color:var(--acc);color:var(--acc)}
     <h3>Browser</h3>
     <div class="row"><input id="wurl" placeholder="Website or search" inputmode="url" autocomplete="off" autocapitalize="off"><button data-act="wOpenUrl">Open</button></div>
     <h3>Screens</h3>
-    <div class="row"><button data-act="recenter">Bring all here</button><button data-act="wx" id="bWx">Hide weather</button><button data-act="clearObj">Remove 3D objects</button><button data-act="skel">Hide hands</button></div>
+    <div class="row"><button data-act="recenter">Bring all here</button><button data-act="wx" id="bWx">Hide weather</button><button data-act="clearObj">Remove 3D objects</button><button data-act="skel">Hide hands</button><button data-act="swapLR">Swap left/right</button></div>
     <h3>Play a YouTube link</h3>
     <div class="row"><input id="url" placeholder="Paste a YouTube link" inputmode="url" autocomplete="off"><button data-act="load">Play</button></div>
     <div class="row"><button data-act="close">Close menu</button></div>
@@ -209,6 +223,15 @@ const web = makePanel(`
   <div class="wlinks">${[['Wikipedia','https://en.m.wikipedia.org/wiki/Virtual_reality'],['Maps','https://maps.google.com/maps?q=Coimbatore&output=embed'],['Spotify','https://open.spotify.com/embed/playlist/37i9dQZF1DXcBWIGoYBM5M'],['OpenStreetMap','https://www.openstreetmap.org/export/embed.html?bbox=76.90,10.98,77.02,11.06&layer=mapnik'],['Hacker News','https://news.ycombinator.com/'],['Example','https://example.com/']]
     .map(([n, u]) => `<button data-act="wGo" data-u="${u}">${n}</button>`).join('')}</div>`, 720, 'webp', 1600);
 web.element.hidden = true;
+const KROWS = ['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
+const kb = makePanel(`<div class="kout"><span class="ktext"></span><i class="kcar"></i></div>
+  ${KROWS.map(r => `<div class="krow">${[...r].map(c => `<button class="key" data-act="key" data-k="${c}">${c}</button>`).join('')}</div>`).join('')}
+  <div class="krow"><button class="key" data-act="key" data-k=".">.</button><button class="key" data-act="key" data-k="/">/</button><button class="key wide" data-act="key" data-k=" ">space</button><button class="key" data-act="key" data-k="-">-</button><button class="key" data-act="bksp">⌫</button></div>
+  <div class="krow"><button data-act="kClear">Clear</button><button data-act="kGo" class="kgo">Search / Go</button><button data-act="kYT">Play YT link</button><button data-act="kClose">Close</button></div>`, 760, 'kbp', 1350);
+kb.element.hidden = true;
+let kText = '';
+const kShow = () => { q(kb, '.ktext').textContent = kText; };
+function front(o, yOff = 0, yaw = 0){ o.element.hidden = false; const d = flatFwd().applyAxisAngle(UP, yaw); d.y += yOff; place(o, d, o.userData.dist); }
 const webHist = [];
 function openWeb(u, push = true){
   if (!/^https?:\/\//i.test(u)) u = /\.[a-z]{2,}(\/|$)/i.test(u) && !/\s/.test(u) ? 'https://' + u : 'https://en.m.wikipedia.org/w/index.php?search=' + encodeURIComponent(u);
@@ -464,6 +487,26 @@ function drawFx(dt){
 
 /* ---------- actions (finger tap, point-and-hold, or pinch) ---------- */
 const menu = $('#menu');
+/* palm launcher: open palm -> app ring around your hand */
+const APPS = [
+  ['YouTube', '▶', '#ff2d2d', 'ytHere'], ['Browser', '🌐', '#3d7cff', 'webHere'], ['Spotify', '♫', '#1db954', 'spotify'],
+  ['Maps', '📍', '#34a853', 'maps'], ['Keyboard', '⌨', '#6c7385', 'kb'], ['Draw', '✎', '#ff4f9a', 'draw'],
+  ['Pop game', '🎈', '#ffb020', 'game'], ['3D', '🧊', '#14b8d6', 'obj'], ['Space', '✦', '#6b4cff', 'worldT'],
+  ['Weather', '☀', '#f5a623', 'wxHere'], ['Instagram', '◎', '#d62976', 'ext', 'https://instagram.com'],
+  ['X', '𝕏', '#222', 'ext', 'https://x.com'], ['Settings', '⚙', '#555b6e', 'menu']
+];
+const ringEl = $('#ring');
+ringEl.innerHTML = APPS.map(([n, ic, c, a, u], i) => {
+  const ang = -Math.PI / 2 + i * Math.PI * 2 / APPS.length, R = 138;
+  return `<button class="app" data-act="${a}" ${u ? `data-u="${u}"` : ''} style="left:${(Math.cos(ang) * R).toFixed(1)}px;top:${(Math.sin(ang) * R).toFixed(1)}px;background:${c};animation-delay:${i * 18}ms">${ic}<span>${n}</span></button>`;
+}).join('');
+let ringOn = false, ringKeep = 0, ringX = 0, ringY = 0;
+function showRing(x, y){ ringOn = true; ringKeep = 3.5; ringEl.hidden = false; ringX = x; ringY = y; ringAt(x, y, 1); ringEl.innerHTML = ringEl.innerHTML; }
+function hideRing(){ ringOn = false; ringEl.hidden = true; }
+function ringAt(x, y, k = .35){
+  const R = 165; x = Math.min(Math.max(x, R), W - R); y = Math.min(Math.max(y, R + 40), H - R - 20);
+  ringX += (x - ringX) * k; ringY += (y - ringY) * k; ringEl.style.transform = `translate(${ringX}px,${ringY}px)`;
+}
 function toggleMenu(v){ menu.hidden = v === undefined ? !menu.hidden : !v; }
 let toastT;
 function toast(t){ const el = $('#toast'); el.textContent = t; el.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => el.style.opacity = 0, 2200); }
@@ -480,6 +523,17 @@ const acts = {
   wBack: () => { if (webHist.length > 1){ webHist.pop(); openWeb(webHist[webHist.length - 1], false); } else toast('Nothing to go back to'); },
   wReload: () => { const f = q(web, '.wf'); if (f.src) f.src = f.src; },
   wClose: () => { web.element.hidden = true; },
+  ytHere: () => front(vid), webHere: () => { if (!webHist.length) openWeb('https://en.m.wikipedia.org/wiki/Main_Page'); front(web); },
+  spotify: () => { openWeb('https://open.spotify.com/embed/playlist/37i9dQZF1DXcBWIGoYBM5M'); front(web); },
+  maps: () => { openWeb('https://maps.google.com/maps?q=Coimbatore&output=embed'); front(web); },
+  kb: () => front(kb, -.38), wxHere: () => { front(wx, 0, .35); $('#bWx').textContent = 'Hide weather'; },
+  worldT: () => setWorld(world === 'room' ? 'space' : 'room'),
+  ext: e => { const w = window.open(e.dataset.u, '_blank'); if (!w) toast('Tap that icon with your finger to open it (it leaves SK Vision)'); },
+  key: e => { kText += e.dataset.k; kShow(); }, bksp: () => { kText = kText.slice(0, -1); kShow(); },
+  kClear: () => { kText = ''; kShow(); }, kClose: () => { kb.element.hidden = true; },
+  kGo: () => { if (!kText.trim()) return toast('Type something first'); openWeb(kText.trim()); front(web, 0, -.5); },
+  kYT: () => { const id = parseId(kText); if (!id) return toast('Type or paste a YouTube link first'); loadYT(id); front(vid); toast('Tap the video once for sound'); },
+  swapLR: () => { swapLR = !swapLR; toast('Swapped. Your hands are now labelled the other way'); },
   recenter: () => { layout(); objects.forEach((o, i) => o.position.copy(flatFwd().applyAxisAngle(UP, (i - (objects.length - 1) / 2) * .35)).multiplyScalar(900)); toast('Moved everything in front of you'); },
   skel: e => { showSkel = !showSkel; e.textContent = showSkel ? 'Hide hands' : 'Show hands'; },
   wx: e => { wx.element.hidden = !wx.element.hidden; e.textContent = wx.element.hidden ? 'Show weather' : 'Hide weather'; },
@@ -494,7 +548,9 @@ const acts = {
 };
 function run(b){
   b.classList.add('flash'); setTimeout(() => b.classList.remove('flash'), 180);
+  const inRing = !!b.closest('#ring');
   const f = acts[b.dataset.act]; f && f(b);
+  if (inRing) hideRing();
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) run(b); });
 
@@ -578,6 +634,7 @@ const cur = {x: 0, y: 0, on: false};
 let pinching = false, hoverEl = null, pend = null;
 let palmT = 0, palmPos = null, palmLock = false;
 let dwellEl = null, dwellT = 0, dwellDone = null;
+const dwellNeed = () => hoverEl && hoverEl.classList.contains('key') ? .38 : hoverEl && hoverEl.classList.contains('app') ? .4 : .55;
 function pick(x, y){
   const el = document.elementFromPoint(x, y), b = el ? el.closest('[data-act]') : null;
   if (b && mode !== 'ui' && !b.closest('#hud')) return null;   // drawing/game: screens ignore your hand
@@ -600,6 +657,9 @@ function pinchEnd(){
   if (pend && !drag && pend.video && performance.now() - pend.t < 350) acts.play();
   pend = null; stroke = null; endDrag();
 }
+/* left/right hands. Back camera is not mirrored, so MediaPipe's label is flipped.
+   handCfg.pointer = which hand drives the cursor; more roles can be assigned later. */
+let swapLR = false; const handCfg = {pointer: 'R'}; let sides = '';
 function drawHand(P, size){
   hx.beginPath(); PALM.forEach((i, k) => k ? hx.lineTo(...P[i]) : hx.moveTo(...P[i])); hx.closePath();
   hx.fillStyle = 'rgba(210,220,255,.18)'; hx.fill();
@@ -608,12 +668,24 @@ function drawHand(P, size){
   hx.beginPath(); for (const [a, b] of BONES){ hx.moveTo(...P[a]); hx.lineTo(...P[b]); } hx.stroke();
   hx.strokeStyle = 'rgba(255,255,255,.85)'; hx.lineWidth = 1.6; hx.stroke();
   hx.fillStyle = '#fff'; for (const p of P){ hx.beginPath(); hx.arc(p[0], p[1], 2.6, 0, 7); hx.fill(); }
+  if (P.side && P.side !== '?'){
+    const x = P[0][0], y = P[0][1] + 26;
+    hx.fillStyle = P.side === 'R' ? '#5ee0ff' : '#ff4f9a'; hx.beginPath(); hx.arc(x, y, 14, 0, 7); hx.fill();
+    hx.fillStyle = '#001018'; hx.font = '700 15px -apple-system,system-ui,sans-serif'; hx.textAlign = 'center'; hx.textBaseline = 'middle'; hx.fillText(P.side, x, y + 1);
+  }
 }
 function handle(dt){
   hx.clearRect(0, 0, W, H);
-  const hands = ((res && res.landmarks) || []).map(lm => lm.map(toScr));
+  const hd = (res && (res.handednesses || res.handedness)) || [];
+  const hands = ((res && res.landmarks) || []).map((lm, i) => {
+    const P = lm.map(toScr), n = hd[i] && hd[i][0] && hd[i][0].categoryName;
+    P.side = n ? (((n === 'Left') !== swapLR) ? 'R' : 'L') : '?'; return P;
+  });
+  hands.sort((a, b) => (b.side === handCfg.pointer) - (a.side === handCfg.pointer));
+  sides = hands.map(h => h.side).sort().join('+');
   if (!hands.length){
-    if (pinching) pinchEnd(); cur.on = false; palmT = 0; palmLock = false; dwellT = 0; setHover(null);
+    if (pinching) pinchEnd(); cur.on = false; palmT = 0; palmLock = false; dwellT = 0; setHover(null); sides = '';
+    if (ringOn){ ringKeep -= dt; if (ringKeep <= 0) hideRing(); }
     for (const o of panels) o.element.classList.remove('aim');
     return [];
   }
@@ -648,15 +720,22 @@ function handle(dt){
   // point-and-hold to click
   if (pointing && !pinching && hoverEl && hoverEl !== dwellDone){
     if (hoverEl === dwellEl) dwellT += dt; else { dwellEl = hoverEl; dwellT = 0; }
-    if (dwellT > .55){ run(hoverEl); dwellDone = hoverEl; dwellT = 0; }
+    if (dwellT > dwellNeed()){ run(hoverEl); dwellDone = hoverEl; dwellT = 0; }
   } else { dwellT = 0; if (hoverEl !== dwellDone) dwellDone = null; if (!hoverEl) dwellDone = null; }
 
-  // open palm held still -> menu
-  const open = pd > .6 && [[8, 6], [12, 10], [16, 14], [20, 18]].every(([t, p]) => ext(t, p));
-  if (open && !pinching && !palmLock && mode !== 'game'){
-    if (palmPos && dist(palmPos, P[9]) < size * .3) palmT += dt; else { palmT = 0; palmPos = P[9]; }
-    if (palmT > .9){ toggleMenu(); palmT = 0; palmLock = true; }
-  } else { palmT = 0; palmPos = null; if (!open) palmLock = false; }
+  // open palm (either hand) held still -> app ring around that hand
+  const isOpen = Q => { const sz = dist(Q[0], Q[9]) || 1, e2 = (t, p) => dist(Q[0], Q[t]) > dist(Q[0], Q[p]) * 1.12;
+    return dist(Q[4], Q[8]) / sz > .6 && [[8, 6], [12, 10], [16, 14], [20, 18]].every(([t, p]) => e2(t, p)); };
+  const PH = hands.find(h => h !== P && isOpen(h)) || (isOpen(P) && !pinching ? P : null);
+  if (PH){
+    const psz = dist(PH[0], PH[9]) || 1;
+    if (palmPos && dist(palmPos, PH[9]) < psz * .35) palmT += dt; else { palmT = 0; palmPos = PH[9]; }
+    if (!ringOn && palmT > .45) showRing(PH[9][0], PH[9][1] - psz * .3);
+    if (ringOn){ ringAt(PH[9][0], PH[9][1] - psz * .3); ringKeep = 3.5; }
+  } else {
+    palmT = 0; palmPos = null;
+    if (ringOn){ ringKeep -= dt; if (ringKeep <= 0) hideRing(); }
+  }
 
   // ray + cursor
   const hot = !!hoverEl || pinching || !!over;
@@ -667,11 +746,11 @@ function handle(dt){
   hx.lineWidth = 3; hx.strokeStyle = mode === 'draw' ? penColor : hot ? '#5ee0ff' : '#fff'; hx.stroke();
   if (pinching){ hx.fillStyle = mode === 'draw' ? penColor : '#5ee0ff'; hx.fill(); }
   if (dwellT > .03){
-    hx.beginPath(); hx.arc(cur.x, cur.y, 22, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, dwellT / .55));
+    hx.beginPath(); hx.arc(cur.x, cur.y, 22, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, dwellT / dwellNeed()));
     hx.strokeStyle = '#5ee0ff'; hx.lineWidth = 5; hx.stroke();
   }
-  if (palmT > .05){
-    hx.beginPath(); hx.arc(P[9][0], P[9][1], size * .7, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, palmT / .9));
+  if (palmT > .05 && !ringOn && palmPos){
+    hx.beginPath(); hx.arc(palmPos[0], palmPos[1], size * .7, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, palmT / .9));
     hx.strokeStyle = '#5ee0ff'; hx.lineWidth = 6; hx.stroke();
   }
   return hands.map(h => h[8]);   // fingertips, for the pop game
@@ -691,7 +770,7 @@ function loop(now){
   if (now - fpsT > 1000){
     fps = frames; frames = 0; fpsT = now;
     $('#dot').classList.toggle('ok', tips.length > 0);
-    $('#chipT').textContent = (hl ? (res && res.landmarks && res.landmarks.length ? 'Hand found' : 'Show your hand') + ` · ${fps} fps` : 'Hands off') + (motionOK && ori ? ' · Motion on' : ' · Motion off');
+    $('#chipT').textContent = (hl ? (sides ? 'Hands: ' + sides : 'Show your hand') + ` · ${fps} fps` : 'Hands off') + (motionOK && ori ? ' · Motion on' : ' · Motion off');
   }
   requestAnimationFrame(loop);
 }

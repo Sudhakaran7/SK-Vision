@@ -203,7 +203,7 @@ function makePanel(html, w, cls, dist){
 }
 const q = (o, s) => o.element.querySelector(s);
 const vid = makePanel(`
-  <div class="scr"><iframe class="yt" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>
+  <div class="scr"><iframe class="yt" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>
   <div class="grab"></div>
   <div class="bar">
     <button data-act="back">−10s</button><button data-act="play" class="playB">Play</button><button data-act="fwd">+10s</button>
@@ -296,10 +296,10 @@ let ytState = -1, ytTime = 0, muted = true;
 const yt = () => q(vid, '.yt');
 function ytCmd(func, args = []){ yt().contentWindow && yt().contentWindow.postMessage(JSON.stringify({event: 'command', func, args}), '*'); }
 function loadYT(id){
-  const f = yt(); muted = false; ytState = -1; ytTime = 0;
+  const f = yt(); muted = true; ytState = -1; ytTime = 0;
   const origin = location.origin && location.origin !== 'null' ? '&origin=' + encodeURIComponent(location.origin) : '';
   f.onload = () => f.contentWindow.postMessage(JSON.stringify({event: 'listening', id: 1, channel: 'widget'}), '*');
-  f.src = `https://www.youtube.com/embed/${id}?enablejsapi=1&playsinline=1&rel=0${origin}`;
+  f.src = `https://www.youtube.com/embed/${id}?enablejsapi=1&playsinline=1&rel=0&mute=1${origin}`;
   syncBtns();
 }
 addEventListener('message', e => {
@@ -515,7 +515,7 @@ const acts = {
   play: () => ytCmd(ytState === 1 ? 'pauseVideo' : 'playVideo'),
   back: () => ytCmd('seekTo', [Math.max(0, ytTime - 10), true]),
   fwd: () => ytCmd('seekTo', [ytTime + 10, true]),
-  mute: () => { ytCmd(muted ? 'unMute' : 'mute'); muted = !muted; syncBtns(); if (!muted) toast('Still silent? Tap the video itself once, and check the iPhone silent mode'); },
+  mute: () => { ytCmd(muted ? 'unMute' : 'mute'); muted = !muted; syncBtns(); if (!muted) toast('Silent? Tap the Unmute button on the video itself once with your finger'); },
   closer: () => resizeP(vid, 0.82), farther: () => resizeP(vid, 1.22),
   room: () => setWorld('room'), space: () => setWorld('space'),
   wGo: e => { openWeb(e.dataset.u); },
@@ -537,7 +537,7 @@ const acts = {
   recenter: () => { layout(); objects.forEach((o, i) => o.position.copy(flatFwd().applyAxisAngle(UP, (i - (objects.length - 1) / 2) * .35)).multiplyScalar(900)); toast('Moved everything in front of you'); },
   skel: e => { showSkel = !showSkel; e.textContent = showSkel ? 'Hide hands' : 'Show hands'; },
   wx: e => { wx.element.hidden = !wx.element.hidden; e.textContent = wx.element.hidden ? 'Show weather' : 'Hide weather'; },
-  load: () => { const id = parseId($('#url').value); if (!id) return toast('That does not look like a YouTube link'); loadYT(id); toggleMenu(false); toast('Tap the video once with your finger to start with sound'); },
+  load: () => { const id = parseId($('#url').value); if (!id) return toast('That does not look like a YouTube link'); loadYT(id); toggleMenu(false); toast('Loaded. Pinch Play, then tap Unmute on the video once for sound'); },
   draw: () => { setMode('draw'); toast('Pinch and move to draw. Hand closer = nearer'); },
   game: () => startGame(),
   obj: () => { addObject(); toggleMenu(false); },
@@ -657,7 +657,7 @@ function pinchEnd(){
   if (pend && !drag && pend.video && performance.now() - pend.t < 350) acts.play();
   pend = null; stroke = null; endDrag();
 }
-/* left/right hands. Back camera is not mirrored, so MediaPipe's label is flipped.
+/* left/right hands (labels checked on iPhone back camera).
    handCfg.pointer = which hand drives the cursor; more roles can be assigned later. */
 let swapLR = false; const handCfg = {pointer: 'R'}; let sides = '';
 function drawHand(P, size){
@@ -679,7 +679,7 @@ function handle(dt){
   const hd = (res && (res.handednesses || res.handedness)) || [];
   const hands = ((res && res.landmarks) || []).map((lm, i) => {
     const P = lm.map(toScr), n = hd[i] && hd[i][0] && hd[i][0].categoryName;
-    P.side = n ? (((n === 'Left') !== swapLR) ? 'R' : 'L') : '?'; return P;
+    P.side = n ? (((n === 'Left') !== swapLR) ? 'L' : 'R') : '?'; return P;
   });
   hands.sort((a, b) => (b.side === handCfg.pointer) - (a.side === handCfg.pointer));
   sides = hands.map(h => h.side).sort().join('+');
@@ -799,7 +799,7 @@ $('#go').addEventListener('click', async () => {
   st('Loading hand tracking (about 8 MB)…');
   try { await loadHands(st); } catch { toast('Hand tracking failed to load. Finger taps still work'); }
   $('#start').remove();
-  loadYT('aqz-KE-bpKQ'); loadWeather(); setTimeout(() => toast('Tap the video once with your finger to start it with sound'), 1500); setInterval(loadWeather, 15 * 60 * 1000);
+  loadYT('aqz-KE-bpKQ'); loadWeather(); setTimeout(() => toast('Pinch Play to start. For sound, tap Unmute on the video with your finger once'), 1500); setInterval(loadWeather, 15 * 60 * 1000);
   layout(); requestAnimationFrame(loop);
   setTimeout(layout, 400);
   if (!motionOK) toast('Motion is off, so things will not stay put');

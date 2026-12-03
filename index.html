@@ -26,6 +26,7 @@ html,body{margin:0;height:100%;background:#000;color:var(--ink);font:16px/1.45 -
 .panel.held{outline-color:var(--acc)}
 .panel[hidden]{display:none}
 .scr{border-radius:16px;overflow:hidden;background:#000;aspect-ratio:16/9}
+.scr{transform:translateZ(0);-webkit-backface-visibility:hidden;backface-visibility:hidden}
 .scr iframe{width:100%;height:100%;border:0;display:block}
 .grab{height:34px;display:flex;align-items:center;justify-content:center}
 .grab::after{content:"";width:150px;height:9px;border-radius:9px;background:rgba(255,255,255,.4)}
@@ -193,7 +194,7 @@ function updCam(){
     const d = Math.PI / 180, so = ((screen.orientation && screen.orientation.angle) || window.orientation || 0) * d;
     E.set(ori.beta * d, ori.alpha * d, -ori.gamma * d, 'YXZ');
     qT.setFromEuler(E); qT.multiply(q1); qT.multiply(qz.setFromAxisAngle(Z, -so));
-    camera.quaternion.slerp(qT, 0.4);
+    if (camera.quaternion.angleTo(qT) > 0.004) camera.quaternion.slerp(qT, 0.4);
   }
   camera.updateMatrixWorld();
 }
@@ -229,7 +230,7 @@ const web = makePanel(`
   <div class="wbar"><button data-act="wBack">Back</button><button data-act="wReload">Reload</button>
     <a class="btn wOpen" target="_blank" rel="noopener">Open in Safari</a><button data-act="wClose">Close</button></div>
   <div class="wbox"><iframe class="wf" referrerpolicy="no-referrer"></iframe><div class="wtip">Blank page? That site blocks being opened inside other apps. Tap "Open in Safari".</div></div>
-  <div class="wlinks">${[['Wikipedia','https://en.m.wikipedia.org/wiki/Virtual_reality'],['Maps','https://maps.google.com/maps?q=Coimbatore&output=embed'],['Spotify','https://open.spotify.com/embed/playlist/37i9dQZF1DXcBWIGoYBM5M'],['OpenStreetMap','https://www.openstreetmap.org/export/embed.html?bbox=76.90,10.98,77.02,11.06&layer=mapnik'],['Hacker News','https://news.ycombinator.com/'],['Example','https://example.com/']]
+  <div class="wlinks">${[['Wikipedia','https://en.m.wikipedia.org/wiki/Virtual_reality'],['Maps','https://maps.google.com/maps?q=Coimbatore&output=embed'],['OpenStreetMap','https://www.openstreetmap.org/export/embed.html?bbox=76.90,10.98,77.02,11.06&layer=mapnik'],['Hacker News','https://news.ycombinator.com/'],['Example','https://example.com/']]
     .map(([n, u]) => `<button data-act="wGo" data-u="${u}">${n}</button>`).join('')}</div>`, 720, 'webp', 1300);
 web.element.hidden = true;
 const KROWS = ['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
@@ -238,12 +239,36 @@ const kb = makePanel(`<div class="kout"><span class="ktext"></span><i class="kca
   <div class="krow"><button class="key" data-act="key" data-k=".">.</button><button class="key" data-act="key" data-k="/">/</button><button class="key wide" data-act="key" data-k=" ">space</button><button class="key" data-act="key" data-k="-">-</button><button class="key" data-act="bksp">⌫</button></div>
   <div class="krow"><button data-act="kClear">Clear</button><button data-act="kGo" class="kgo">Search / Go</button><button data-act="kYT">Play YT link</button><button data-act="kStock">Stock chart</button><button data-act="kClose">Close</button></div>`, 760, 'kbp', 1350);
 kb.element.hidden = true;
-const SYMS = [['NIFTY 50', 'NSE:NIFTY'], ['Bank Nifty', 'NSE:BANKNIFTY'], ['Reliance', 'NSE:RELIANCE'], ['TCS', 'NSE:TCS'], ['Infosys', 'NSE:INFY'], ['HDFC Bank', 'NSE:HDFCBANK'], ['Apple', 'NASDAQ:AAPL'], ['Bitcoin', 'BITSTAMP:BTCUSD']];
+const PLAYLISTS = [['Top Hits', '37i9dQZF1DXcBWIGoYBM5M'], ['Top 50 India', '37i9dQZEVXbLZ52XmnySJg'], ['Top 50 Global', '37i9dQZEVXbMDoHDwVN2tF'], ['Lofi beats', '37i9dQZF1DWWQRwui0ExPn']];
+const sp = makePanel(`
+  <div class="wbar"><b style="font-size:22px;align-self:center;margin-right:auto;padding-left:6px">♫ Spotify</b><button data-act="spClose">Close</button></div>
+  <div class="wbox" style="height:380px;background:#121212"><div class="spHost"></div></div>
+  <div class="bar" style="margin-top:10px"><button data-act="spBack">−15s</button><button data-act="spToggle" class="spPlay">Play</button><button data-act="spFwd">+15s</button></div>
+  <div class="wlinks">${PLAYLISTS.map(([n, id]) => `<button data-act="spList" data-id="${id}">${n}</button>`).join('')}</div>`, 720, 'spp', 1300);
+sp.element.hidden = true;
+let spCtl = null, spPaused = true, spPos = 0, spQueued = null;
+function spInit(){
+  if (window._spLoading) return; window._spLoading = true;
+  window.onSpotifyIframeApiReady = api => {
+    const host = q(sp, '.spHost');
+    api.createController(host, {uri: 'spotify:playlist:' + PLAYLISTS[0][1], width: '100%', height: '380'}, c => {
+      spCtl = c;
+      c.addListener('playback_update', e => { spPaused = e.data.isPaused; spPos = e.data.position / 1000; q(sp, '.spPlay').textContent = spPaused ? 'Play' : 'Pause'; });
+      if (spQueued){ c.loadUri(spQueued); spQueued = null; }
+    });
+  };
+  const sc = document.createElement('script'); sc.src = 'https://open.spotify.com/embed/iframe-api/v1'; sc.async = true;
+  sc.onerror = () => toast('Spotify could not load right now'); document.head.appendChild(sc);
+}
+const SYMS = [['Apple', 'NASDAQ:AAPL'], ['Nvidia', 'NASDAQ:NVDA'], ['Tesla', 'NASDAQ:TSLA'], ['Bitcoin', 'BITSTAMP:BTCUSD'], ['Ethereum', 'BITSTAMP:ETHUSD'], ['USD/INR', 'FX_IDC:USDINR'], ['Gold', 'TVC:GOLD'], ['Crude oil', 'TVC:USOIL']];
+const INDIA = [['NIFTY 50', 'NSE:NIFTY'], ['Bank Nifty', 'NSE:BANKNIFTY'], ['Reliance', 'NSE:RELIANCE'], ['TCS', 'NSE:TCS'], ['HDFC Bank', 'NSE:HDFCBANK']];
 const stocks = makePanel(`
-  <div class="wbar"><b class="stTitle" style="font-size:22px;align-self:center;margin-right:auto;padding-left:6px">NIFTY 50</b>
+  <div class="wbar"><b class="stTitle" style="font-size:22px;align-self:center;margin-right:auto;padding-left:6px">Markets</b>
     <button data-act="stOverview">Market overview</button><button data-act="stClose">Close</button></div>
   <div class="wbox" style="background:#131722"><iframe class="stf" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
-  <div class="wlinks">${SYMS.map(([n, s]) => `<button data-act="stSym" data-s="${s}" data-n="${n}">${n}</button>`).join('')}</div>`, 760, 'stockp', 1300);
+  <div class="wlinks">${SYMS.map(([n, s]) => `<button data-act="stSym" data-s="${s}" data-n="${n}">${n}</button>`).join('')}</div>
+  <p class="sub" style="margin:10px 6px 6px">Indian stocks (NSE/BSE) can't be shown inside other apps. Tap one with your finger to open it in TradingView:</p>
+  <div class="wlinks">${INDIA.map(([n, s]) => `<a class="btn" target="_blank" rel="noopener" href="https://www.tradingview.com/chart/?symbol=${encodeURIComponent(s)}">${n} ↗</a>`).join('')}</div>`, 760, 'stockp', 1300);
 stocks.element.hidden = true;
 function stockChart(sym, name){
   q(stocks, '.stTitle').textContent = name || sym;
@@ -252,9 +277,9 @@ function stockChart(sym, name){
 function stockOverview(){
   q(stocks, '.stTitle').textContent = 'Markets';
   const cfg = {colorTheme: 'dark', dateRange: '1D', showChart: true, locale: 'en', isTransparent: false, width: '100%', height: '100%',
-    tabs: [{title: 'India', symbols: [{s: 'NSE:NIFTY', d: 'Nifty 50'}, {s: 'NSE:BANKNIFTY', d: 'Bank Nifty'}, {s: 'NSE:RELIANCE', d: 'Reliance'}, {s: 'NSE:TCS', d: 'TCS'}, {s: 'NSE:INFY', d: 'Infosys'}, {s: 'NSE:HDFCBANK', d: 'HDFC Bank'}]},
-           {title: 'US', symbols: [{s: 'NASDAQ:AAPL', d: 'Apple'}, {s: 'NASDAQ:NVDA', d: 'Nvidia'}, {s: 'NASDAQ:MSFT', d: 'Microsoft'}, {s: 'NASDAQ:TSLA', d: 'Tesla'}]},
-           {title: 'Crypto', symbols: [{s: 'BITSTAMP:BTCUSD', d: 'Bitcoin'}, {s: 'BITSTAMP:ETHUSD', d: 'Ethereum'}]}]};
+    tabs: [{title: 'US', symbols: [{s: 'NASDAQ:AAPL', d: 'Apple'}, {s: 'NASDAQ:NVDA', d: 'Nvidia'}, {s: 'NASDAQ:MSFT', d: 'Microsoft'}, {s: 'NASDAQ:TSLA', d: 'Tesla'}]},
+           {title: 'Crypto', symbols: [{s: 'BITSTAMP:BTCUSD', d: 'Bitcoin'}, {s: 'BITSTAMP:ETHUSD', d: 'Ethereum'}]},
+           {title: 'Forex & gold', symbols: [{s: 'FX_IDC:USDINR', d: 'USD/INR'}, {s: 'FX:EURUSD', d: 'EUR/USD'}, {s: 'TVC:GOLD', d: 'Gold'}, {s: 'TVC:USOIL', d: 'Crude oil'}]}]};
   q(stocks, '.stf').src = 'https://s.tradingview.com/embed-widget/market-overview/?locale=en#' + encodeURIComponent(JSON.stringify(cfg));
 }
 let kText = '';
@@ -554,7 +579,11 @@ const acts = {
   wReload: () => { const f = q(web, '.wf'); if (f.src) f.src = f.src; },
   wClose: () => { web.element.hidden = true; },
   ytHere: () => front(vid), webHere: () => { if (!webHist.length) openWeb('https://en.m.wikipedia.org/wiki/Main_Page'); front(web); },
-  spotify: () => { openWeb('https://open.spotify.com/embed/playlist/37i9dQZF1DXcBWIGoYBM5M'); front(web); },
+  spotify: () => { spInit(); front(sp); toast('First time: tap Spotify\'s own play button with your finger. After that, hand buttons work'); },
+  spToggle: () => spCtl ? spCtl.togglePlay() : toast('Spotify is still loading'),
+  spBack: () => spCtl && spCtl.seek(Math.max(0, spPos - 15)), spFwd: () => spCtl && spCtl.seek(spPos + 15),
+  spList: e => { const u = 'spotify:playlist:' + e.dataset.id; spCtl ? spCtl.loadUri(u) : (spQueued = u); },
+  spClose: () => { sp.element.hidden = true; if (spCtl && !spPaused) spCtl.pause(); },
   maps: () => { openWeb('https://maps.google.com/maps?q=Coimbatore&output=embed'); front(web); },
   kb: () => front(kb, -.12), wxHere: () => { front(wx); $('#bWx').textContent = 'Hide weather'; },
   worldT: () => setWorld(world === 'room' ? 'space' : 'room'),
@@ -572,7 +601,7 @@ const acts = {
   resetLayout: () => { try { localStorage.removeItem(LKEY); } catch {} layout(); toast('Layout reset'); },
   stHere: () => { if (!q(stocks, '.stf').src) stockOverview(); front(stocks); },
   stSym: e => stockChart(e.dataset.s, e.dataset.n), stOverview: () => stockOverview(), stClose: () => { stocks.element.hidden = true; },
-  kStock: () => { let t = kText.trim().toUpperCase().replace(/\s+/g, ''); if (!t) return toast('Type a stock symbol, like TATAMOTORS'); if (!t.includes(':')) t = 'NSE:' + t; stockChart(t, t.replace('NSE:', '')); front(stocks); },
+  kStock: () => { let t = kText.trim().toUpperCase().replace(/\s+/g, ''); if (!t) return toast('Type a stock symbol, like AAPL or BTCUSD'); stockChart(t, t); front(stocks); },
   swapLR: () => { swapLR = !swapLR; toast('Swapped. Your hands are now labelled the other way'); },
   recenter: () => { layout(); objects.forEach((o, i) => o.position.copy(flatFwd().applyAxisAngle(UP, (i - (objects.length - 1) / 2) * .35)).multiplyScalar(900)); toast('Moved everything in front of you'); },
   skel: e => { showSkel = !showSkel; e.textContent = showSkel ? 'Hide hands' : 'Show hands'; },
@@ -801,7 +830,7 @@ function handle(dt){
 
 /* ---------- remember layout (saved on this phone) ---------- */
 const LKEY = 'skv-layout-v1';
-const NAMED = {vid, info, clock, wx, web, kb, stocks};
+const NAMED = {vid, info, clock, wx, web, kb, stocks, sp};
 let homeYaw = 0;
 const yawOf = v => Math.atan2(-v.x, -v.z);
 const rel = v => v.clone().applyAxisAngle(UP, -homeYaw).toArray().map(n => Math.round(n));
@@ -825,7 +854,8 @@ function restoreLayout(){
   }
   $('#bWx').textContent = wx.element.hidden ? 'Show weather' : 'Hide weather';
   if (L.web){ webHist.push(L.web); q(web, '.wf').src = L.web; q(web, '.wOpen').href = L.web; }
-  if (L.st) q(stocks, '.stf').src = L.st;
+  if (L.st && !/NSE|BSE/.test(L.st)) q(stocks, '.stf').src = L.st;
+  if (!sp.element.hidden) spInit();
   if (L.yt && L.yt !== ytId) loadYT(L.yt);
   for (const d of L.objs || []){ const g = addObject(d.k); g.position.copy(abs(d.p)); g.scale.setScalar(d.s || .7); g.rotation.set(d.r[0], d.r[1], 0); }
   for (const s of L.strokes || []) strokes.push({c: s.c, pts: s.pts.map(abs)});
@@ -835,7 +865,7 @@ function restoreLayout(){
 }
 
 /* ---------- snapshot: room + screens + 3D + drawings in one picture ---------- */
-const PNAME = {vid: '▶ YouTube', info: 'Hand controls', clock: '', wx: '', web: '🌐 Browser', kb: '⌨ Keyboard', stocks: '📈 Stocks'};
+const PNAME = {vid: '▶ YouTube', info: 'Hand controls', clock: '', wx: '', web: '🌐 Browser', kb: '⌨ Keyboard', stocks: '📈 Stocks', sp: '♫ Spotify'};
 function snapshot(){
   const c = document.createElement('canvas'); c.width = W * DPR; c.height = H * DPR;
   const x = c.getContext('2d'); x.scale(DPR, DPR);

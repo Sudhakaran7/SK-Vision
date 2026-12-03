@@ -82,7 +82,7 @@ button.sel{border-color:var(--acc);color:var(--acc)}
 .sw{width:54px;padding:0;border:3px solid rgba(255,255,255,.25)}
 .sw.sel{border-color:#fff}
 #score{font:700 22px/54px inherit;padding:0 10px}
-#toast{position:absolute;left:50%;top:130px;transform:translateX(-50%);background:rgba(0,0,0,.75);padding:10px 16px;border-radius:14px;font-size:15px;opacity:0;transition:opacity .3s;white-space:nowrap}
+#toast{position:absolute;left:50%;top:130px;transform:translateX(-50%);background:rgba(0,0,0,.75);padding:10px 16px;border-radius:14px;font-size:15px;opacity:0;transition:opacity .3s;width:max-content;max-width:88vw;text-align:center}
 #start{position:fixed;inset:0;z-index:9;display:grid;place-items:center;padding:24px;background:radial-gradient(120% 80% at 50% 0%,#12324a 0%,#05070c 60%)}
 #start .card{max-width:440px;text-align:left}
 #start h1{font-size:46px;line-height:1.02;margin:0 0 12px;letter-spacing:-.02em}
@@ -118,7 +118,7 @@ button.sel{border-color:var(--acc);color:var(--acc)}
   <div id="ring" hidden></div>
   <div id="menu" hidden>
     <h3>Play</h3>
-    <div class="row"><button data-act="draw">Air draw</button><button data-act="game">Pop game</button><button data-act="obj">Add 3D object</button></div>
+    <div class="row"><button data-act="draw">Air draw</button><button data-act="game">Pop game</button><button data-act="obj">Add 3D object</button><button data-act="stHere">Stocks</button></div>
     <h3>World</h3>
     <div class="row"><button data-act="room" id="bRoom" class="sel">My room</button><button data-act="space" id="bSpace">Space</button></div>
     <h3>Browser</h3>
@@ -222,14 +222,33 @@ const web = makePanel(`
     <a class="btn wOpen" target="_blank" rel="noopener">Open in Safari</a><button data-act="wClose">Close</button></div>
   <div class="wbox"><iframe class="wf" referrerpolicy="no-referrer"></iframe><div class="wtip">Blank page? That site blocks being opened inside other apps. Tap "Open in Safari".</div></div>
   <div class="wlinks">${[['Wikipedia','https://en.m.wikipedia.org/wiki/Virtual_reality'],['Maps','https://maps.google.com/maps?q=Coimbatore&output=embed'],['Spotify','https://open.spotify.com/embed/playlist/37i9dQZF1DXcBWIGoYBM5M'],['OpenStreetMap','https://www.openstreetmap.org/export/embed.html?bbox=76.90,10.98,77.02,11.06&layer=mapnik'],['Hacker News','https://news.ycombinator.com/'],['Example','https://example.com/']]
-    .map(([n, u]) => `<button data-act="wGo" data-u="${u}">${n}</button>`).join('')}</div>`, 720, 'webp', 1600);
+    .map(([n, u]) => `<button data-act="wGo" data-u="${u}">${n}</button>`).join('')}</div>`, 720, 'webp', 1300);
 web.element.hidden = true;
 const KROWS = ['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
 const kb = makePanel(`<div class="kout"><span class="ktext"></span><i class="kcar"></i></div>
   ${KROWS.map(r => `<div class="krow">${[...r].map(c => `<button class="key" data-act="key" data-k="${c}">${c}</button>`).join('')}</div>`).join('')}
   <div class="krow"><button class="key" data-act="key" data-k=".">.</button><button class="key" data-act="key" data-k="/">/</button><button class="key wide" data-act="key" data-k=" ">space</button><button class="key" data-act="key" data-k="-">-</button><button class="key" data-act="bksp">⌫</button></div>
-  <div class="krow"><button data-act="kClear">Clear</button><button data-act="kGo" class="kgo">Search / Go</button><button data-act="kYT">Play YT link</button><button data-act="kClose">Close</button></div>`, 760, 'kbp', 1350);
+  <div class="krow"><button data-act="kClear">Clear</button><button data-act="kGo" class="kgo">Search / Go</button><button data-act="kYT">Play YT link</button><button data-act="kStock">Stock chart</button><button data-act="kClose">Close</button></div>`, 760, 'kbp', 1350);
 kb.element.hidden = true;
+const SYMS = [['NIFTY 50', 'NSE:NIFTY'], ['Bank Nifty', 'NSE:BANKNIFTY'], ['Reliance', 'NSE:RELIANCE'], ['TCS', 'NSE:TCS'], ['Infosys', 'NSE:INFY'], ['HDFC Bank', 'NSE:HDFCBANK'], ['Apple', 'NASDAQ:AAPL'], ['Bitcoin', 'BITSTAMP:BTCUSD']];
+const stocks = makePanel(`
+  <div class="wbar"><b class="stTitle" style="font-size:22px;align-self:center;margin-right:auto;padding-left:6px">NIFTY 50</b>
+    <button data-act="stOverview">Market overview</button><button data-act="stClose">Close</button></div>
+  <div class="wbox" style="background:#131722"><iframe class="stf" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
+  <div class="wlinks">${SYMS.map(([n, s]) => `<button data-act="stSym" data-s="${s}" data-n="${n}">${n}</button>`).join('')}</div>`, 760, 'stockp', 1300);
+stocks.element.hidden = true;
+function stockChart(sym, name){
+  q(stocks, '.stTitle').textContent = name || sym;
+  q(stocks, '.stf').src = 'https://s.tradingview.com/widgetembed/?symbol=' + encodeURIComponent(sym) + '&interval=D&theme=dark&style=1&locale=in&hidesidetoolbar=1&symboledit=1&saveimage=0&withdateranges=1';
+}
+function stockOverview(){
+  q(stocks, '.stTitle').textContent = 'Markets';
+  const cfg = {colorTheme: 'dark', dateRange: '1D', showChart: true, locale: 'en', isTransparent: false, width: '100%', height: '100%',
+    tabs: [{title: 'India', symbols: [{s: 'NSE:NIFTY', d: 'Nifty 50'}, {s: 'NSE:BANKNIFTY', d: 'Bank Nifty'}, {s: 'NSE:RELIANCE', d: 'Reliance'}, {s: 'NSE:TCS', d: 'TCS'}, {s: 'NSE:INFY', d: 'Infosys'}, {s: 'NSE:HDFCBANK', d: 'HDFC Bank'}]},
+           {title: 'US', symbols: [{s: 'NASDAQ:AAPL', d: 'Apple'}, {s: 'NASDAQ:NVDA', d: 'Nvidia'}, {s: 'NASDAQ:MSFT', d: 'Microsoft'}, {s: 'NASDAQ:TSLA', d: 'Tesla'}]},
+           {title: 'Crypto', symbols: [{s: 'BITSTAMP:BTCUSD', d: 'Bitcoin'}, {s: 'BITSTAMP:ETHUSD', d: 'Ethereum'}]}]};
+  q(stocks, '.stf').src = 'https://s.tradingview.com/embed-widget/market-overview/?locale=en#' + encodeURIComponent(JSON.stringify(cfg));
+}
 let kText = '';
 const kShow = () => { q(kb, '.ktext').textContent = kText; };
 function front(o, yOff = 0, yaw = 0){ o.element.hidden = false; const d = flatFwd().applyAxisAngle(UP, yaw); d.y += yOff; place(o, d, o.userData.dist); }
@@ -494,18 +513,18 @@ const APPS = [
   ['Maps', '📍', '#34a853', 'maps'], ['Keyboard', '⌨', '#6c7385', 'kb'], ['Draw', '✎', '#ff4f9a', 'draw'],
   ['Pop game', '🎈', '#ffb020', 'game'], ['3D', '🧊', '#14b8d6', 'obj'], ['Space', '✦', '#6b4cff', 'worldT'],
   ['Weather', '☀', '#f5a623', 'wxHere'], ['Instagram', '◎', '#d62976', 'ext', 'https://instagram.com'],
-  ['X', '𝕏', '#222', 'ext', 'https://x.com'], ['Settings', '⚙', '#555b6e', 'menu']
+  ['X', '𝕏', '#222', 'ext', 'https://x.com'], ['Stocks', '📈', '#0f9d58', 'stHere'], ['Netflix', 'N', '#e50914', 'ext', 'https://www.netflix.com'], ['Settings', '⚙', '#555b6e', 'menu']
 ];
 const ringEl = $('#ring');
 ringEl.innerHTML = APPS.map(([n, ic, c, a, u], i) => {
-  const ang = -Math.PI / 2 + i * Math.PI * 2 / APPS.length, R = 138;
+  const ang = -Math.PI / 2 + i * Math.PI * 2 / APPS.length, R = 152;
   return `<button class="app" data-act="${a}" ${u ? `data-u="${u}"` : ''} style="left:${(Math.cos(ang) * R).toFixed(1)}px;top:${(Math.sin(ang) * R).toFixed(1)}px;background:${c};animation-delay:${i * 18}ms">${ic}<span>${n}</span></button>`;
 }).join('') + `<button class="app rclose" data-act="ringClose" style="left:0;top:0;background:rgba(0,0,0,.55)">✕<span>Close</span></button>`;
 let ringOn = false, ringKeep = 0, ringX = 0, ringY = 0;
 function showRing(x, y){ ringOn = true; ringKeep = 3.5; ringEl.hidden = false; ringX = x; ringY = y; ringAt(x, y, 1); ringEl.innerHTML = ringEl.innerHTML; }
 function hideRing(){ ringOn = false; ringEl.hidden = true; }
 function ringAt(x, y, k = .35){
-  const R = 165; x = Math.min(Math.max(x, R), W - R); y = Math.min(Math.max(y, R + 40), H - R - 20);
+  const R = 185; x = Math.min(Math.max(x, R), W - R); y = Math.min(Math.max(y, R + 40), H - R - 20);
   ringX += (x - ringX) * k; ringY += (y - ringY) * k; ringEl.style.transform = `translate(${ringX}px,${ringY}px)`;
 }
 function toggleMenu(v){ menu.hidden = v === undefined ? !menu.hidden : !v; }
@@ -535,6 +554,9 @@ const acts = {
   kGo: () => { if (!kText.trim()) return toast('Type something first'); openWeb(kText.trim()); front(web, 0, -.5); },
   kYT: () => { const id = parseId(kText); if (!id) return toast('Type or paste a YouTube link first'); loadYT(id); front(vid); toast('Tap the video once for sound'); },
   ringClose: () => hideRing(),
+  stHere: () => { if (!q(stocks, '.stf').src) stockOverview(); front(stocks); },
+  stSym: e => stockChart(e.dataset.s, e.dataset.n), stOverview: () => stockOverview(), stClose: () => { stocks.element.hidden = true; },
+  kStock: () => { let t = kText.trim().toUpperCase().replace(/\s+/g, ''); if (!t) return toast('Type a stock symbol, like TATAMOTORS'); if (!t.includes(':')) t = 'NSE:' + t; stockChart(t, t.replace('NSE:', '')); front(stocks); },
   swapLR: () => { swapLR = !swapLR; toast('Swapped. Your hands are now labelled the other way'); },
   recenter: () => { layout(); objects.forEach((o, i) => o.position.copy(flatFwd().applyAxisAngle(UP, (i - (objects.length - 1) / 2) * .35)).multiplyScalar(900)); toast('Moved everything in front of you'); },
   skel: e => { showSkel = !showSkel; e.textContent = showSkel ? 'Hide hands' : 'Show hands'; },

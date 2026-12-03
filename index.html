@@ -115,7 +115,7 @@ button.sel{border-color:var(--acc);color:var(--acc)}
     <button class="sw" data-act="col" data-c="#ff4f9a" style="background:#ff4f9a"></button>
     <button class="sw" data-act="col" data-c="#ffd23f" style="background:#ffd23f"></button>
     <button class="sw" data-act="col" data-c="#7dff6a" style="background:#7dff6a"></button>
-    <button data-act="undo">Undo</button><button data-act="clearDraw">Clear</button><button data-act="exitMode">Done</button>
+    <button data-act="penMode" id="penB">✎ Free</button><button data-act="undo">Undo</button><button data-act="clearDraw">Clear</button><button data-act="exitMode">Done</button>
   </div>
   <div class="tbar" id="flatBar" hidden><span style="align-self:center;padding:0 8px;font-weight:600">Touch mode: tap inside the player with your finger</span><button data-act="flatOff" class="kgo">Done</button></div>
   <div class="tbar" id="gameBar" hidden>
@@ -286,7 +286,7 @@ function stockOverview(){
 }
 let kText = '';
 const kShow = () => { q(kb, '.ktext').textContent = kText; };
-function front(o, yOff = 0, yaw = 0){ o.element.hidden = false; const d = fwd().applyAxisAngle(UP, yaw); d.y += yOff; place(o, d.normalize(), o.userData.dist); }
+function front(o, yOff = 0, yaw = 0){ o.element.hidden = false; toggleMenu(false); const d = fwd().applyAxisAngle(UP, yaw); d.y += yOff; place(o, d.normalize(), o.userData.dist); }
 const webHist = [];
 function openWeb(u, push = true){
   if (!/^https?:\/\//i.test(u)) u = /\.[a-z]{2,}(\/|$)/i.test(u) && !/\s/.test(u) ? 'https://' + u : 'https://en.m.wikipedia.org/w/index.php?search=' + encodeURIComponent(u);
@@ -468,6 +468,13 @@ function setMode(m){
 }
 /* air drawing: strokes live in 3D, hand size sets depth */
 const strokes = []; let stroke = null, penColor = '#5ee0ff';
+let penLine = false;
+function onPanel(o, x, y){
+  const d = rayDir(x, y), n = new THREE.Vector3(0, 0, 1).applyQuaternion(o.quaternion), den = n.dot(d);
+  if (Math.abs(den) < 1e-4) return null;
+  const hit = d.multiplyScalar(n.dot(o.position) / den), loc = o.worldToLocal(hit); loc.z = 3; return loc;
+}
+const strokeWorld = (s, v) => s.panel ? s.panel.localToWorld(v.clone()) : v;
 function penPoint(x, y, size){
   const d = THREE.MathUtils.clamp(110000 / Math.max(size, 40), 450, 1700);
   return rayDir(x, y).multiplyScalar(d);
@@ -521,12 +528,13 @@ function drawFx(dt){
   fx.lineCap = fx.lineJoin = 'round';
   for (const s of strokes){
     if (s.pts.length < 2) continue;
-    const w = 9 * 1000 / s.pts[0].length();
+    if (s.panel && s.panel.element.hidden) continue;
+    const w = (s.panel ? 6 : 9) * 1000 / strokeWorld(s, s.pts[0]).length();
     for (const [lw, alpha, col] of [[w * 2.6, .25, s.c], [w, 1, s.c], [w * .35, .9, '#fff']]){
       fx.globalAlpha = alpha; fx.strokeStyle = col; fx.lineWidth = lw; fx.beginPath();
       let pen = false;
       for (const v of s.pts){
-        const [x, y, z] = scrOf(v);
+        const [x, y, z] = scrOf(strokeWorld(s, v));
         if (z > 1){ pen = false; continue; }
         pen ? fx.lineTo(x, y) : fx.moveTo(x, y); pen = true;
       }
@@ -616,6 +624,7 @@ const acts = {
   obj: () => { addObject(); toggleMenu(false); },
   clearObj: () => { objects.forEach(o => glScene.remove(o)); objects.length = 0; },
   col: e => { penColor = e.dataset.c; document.querySelectorAll('.sw').forEach(b => b.classList.toggle('sel', b === e)); },
+  penMode: e => { penLine = !penLine; e.textContent = penLine ? '／ Line' : '✎ Free'; toast(penLine ? 'Line: pinch at start, move, let go at end' : 'Free drawing'); },
   undo: () => strokes.pop(), clearDraw: () => { strokes.length = 0; },
   exitMode: () => setMode('ui')
 };
@@ -669,6 +678,7 @@ function twoHandScale(span){
 }
 /* finger fallback on screens and objects */
 let touchDrag = false;
+document.addEventListener('dblclick', e => { if (e.target.closest('[data-act],input,iframe')) return; const p = e.target.closest('.panel'); if (p) focusToggle(p._obj); });
 document.addEventListener('pointerdown', e => {
   if (e.target.closest('[data-act],input,iframe,#menu,.tbar')) return;
   const p = e.target.closest('.panel');
@@ -714,20 +724,34 @@ function pick(x, y){
   return b;
 }
 function setHover(el){ if (el === hoverEl) return; hoverEl && hoverEl.classList.remove('hover'); hoverEl = el; el && el.classList.add('hover'); }
+let lastPinch = {o: null, t: 0}, playTimer = 0;
+function focusToggle(o){
+  if (o.userData.prev){
+    const p = o.userData.prev; o.userData.dist = p.d; o.position.copy(p.pos); o.lookAt(0, 0, 0); o.userData.prev = null; toast('Sent back');
+  } else {
+    o.userData.prev = {pos: o.position.clone(), d: o.userData.dist};
+    o.userData.dist = Math.min(o.userData.dist, 1050); front(o); toast('In front. Draw on it, or double-pinch again to send it back');
+  }
+}
 function pinchStart(size){
   pinching = true;
   const t = hoverEl || pick(cur.x, cur.y);        // sticky: use what you were aiming at before fingers closed
   if (t){ run(t); return; }
-  if (mode === 'draw'){ stroke = {c: penColor, pts: [penPoint(cur.x, cur.y, size)]}; strokes.push(stroke); return; }
+  if (mode === 'draw'){
+    const p = panelAt(cur.x, cur.y), loc = p && onPanel(p, cur.x, cur.y);
+    stroke = loc ? {c: penColor, panel: p, pts: [loc]} : {c: penColor, pts: [penPoint(cur.x, cur.y, size)]};
+    stroke.line = penLine; strokes.push(stroke); return;
+  }
   if (mode !== 'ui') return;
   const o = objAt(cur.x, cur.y);
   if (o){ startDrag('obj', o, cur.x, cur.y); return; }
-  const p = panelAt(cur.x, cur.y);
-  if (p) pend = {o: p, x: cur.x, y: cur.y, t: performance.now(), video: p === vid};
+  const p = panelAt(cur.x, cur.y), now = performance.now();
+  if (p && lastPinch.o === p && now - lastPinch.t < 450){ clearTimeout(playTimer); lastPinch = {o: null, t: 0}; focusToggle(p); return; }
+  if (p){ pend = {o: p, x: cur.x, y: cur.y, t: now, video: p === vid}; lastPinch = {o: p, t: now}; }
 }
 function pinchEnd(){
   pinching = false;
-  if (pend && !drag && pend.video && performance.now() - pend.t < 350) acts.play();
+  if (pend && !drag && pend.video && performance.now() - pend.t < 350) playTimer = setTimeout(() => acts.play(), 380);
   pend = null; stroke = null; endDrag();
 }
 /* left/right hands (labels checked on iPhone back camera).
@@ -777,8 +801,11 @@ function handle(dt){
   else if (pinching && pd > .5) pinchEnd();
   if (pend && !drag && (dist([cur.x, cur.y], [pend.x, pend.y]) > 18 || performance.now() - pend.t > 250)) startDrag('panel', pend.o, pend.x, pend.y);
   if (pinching && stroke){
-    const last = stroke.pts[stroke.pts.length - 1], [lx, ly] = scrOf(last);
-    if (Math.hypot(lx - cur.x, ly - cur.y) > 3) stroke.pts.push(penPoint(cur.x, cur.y, size));
+    const np = stroke.panel ? onPanel(stroke.panel, cur.x, cur.y) : penPoint(cur.x, cur.y, size);
+    if (np){
+      if (stroke.line) stroke.pts[1] = np;
+      else { const [lx, ly] = scrOf(strokeWorld(stroke, stroke.pts[stroke.pts.length - 1])); if (Math.hypot(lx - cur.x, ly - cur.y) > 3) stroke.pts.push(np); }
+    }
   }
   if (drag && pinching){
     const H2 = hands[1];
@@ -844,7 +871,8 @@ function saveLayout(){
     const L = {world, yt: ytId, web: webHist[webHist.length - 1] || '', st: q(stocks, '.stf').getAttribute('src') || '', panels: {}, objs: [], strokes: []};
     for (const [k, o] of Object.entries(NAMED)) L.panels[k] = {p: rel(o.position), d: Math.round(o.userData.dist), h: !!o.element.hidden};
     L.objs = objects.map(o => ({k: o.userData.kind, p: rel(o.position), s: +o.scale.x.toFixed(2), r: [+o.rotation.x.toFixed(2), +o.rotation.y.toFixed(2)]}));
-    L.strokes = strokes.slice(-60).map(s => ({c: s.c, pts: s.pts.map(rel)}));
+    const keyOf = o => Object.keys(NAMED).find(k => NAMED[k] === o);
+    L.strokes = strokes.slice(-80).map(s => s.panel ? {c: s.c, on: keyOf(s.panel), pts: s.pts.map(v => v.toArray().map(n => Math.round(n)))} : {c: s.c, pts: s.pts.map(rel)});
     localStorage.setItem(LKEY, JSON.stringify(L));
   } catch {}
 }
@@ -862,7 +890,7 @@ function restoreLayout(){
   if (!sp.element.hidden) spInit();
   if (L.yt && L.yt !== ytId) loadYT(L.yt);
   for (const d of L.objs || []){ const g = addObject(d.k); g.position.copy(abs(d.p)); g.scale.setScalar(d.s || .7); g.rotation.set(d.r[0], d.r[1], 0); }
-  for (const s of L.strokes || []) strokes.push({c: s.c, pts: s.pts.map(abs)});
+  for (const s of L.strokes || []){ if (s.on){ if (NAMED[s.on]) strokes.push({c: s.c, panel: NAMED[s.on], pts: s.pts.map(a => new THREE.Vector3().fromArray(a))}); } else strokes.push({c: s.c, pts: s.pts.map(abs)}); }
   setWorld(L.world === 'space' ? 'space' : 'room');
   toast('Welcome back. Layout restored. Pinch Play, then tap 🔊 for sound');
   return true;

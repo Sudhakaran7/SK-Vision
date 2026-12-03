@@ -59,7 +59,11 @@ button.flash{transform:scale(.92);background:var(--acc);color:#001018}
 #chip i.ok{background:#3dff9a}
 #menuBtn{pointer-events:auto;position:absolute;right:14px;bottom:max(18px,env(safe-area-inset-bottom));background:var(--glass);min-height:60px;padding:0 26px}
 #menu{pointer-events:auto;position:absolute;left:12px;right:12px;bottom:max(92px,calc(env(safe-area-inset-bottom) + 82px));background:var(--glass);border:1px solid rgba(255,255,255,.14);border-radius:26px;padding:16px;display:grid;gap:10px;max-width:520px;margin:auto;max-height:calc(100% - 150px);overflow:auto}
-#menu[hidden],.tbar[hidden],#ring[hidden]{display:none}
+#menu[hidden],.tbar[hidden],#ring[hidden],#shot[hidden]{display:none}
+.hudb{pointer-events:auto;position:absolute;bottom:max(18px,env(safe-area-inset-bottom));background:var(--glass);min-height:60px;width:62px;padding:0;font-size:24px}
+#shot{pointer-events:auto;position:absolute;inset:0;background:rgba(0,0,0,.88);display:grid;place-content:center;gap:12px;padding:24px;text-align:center;z-index:3}
+#shot img{max-width:84vw;max-height:66vh;border-radius:18px;border:1px solid rgba(255,255,255,.3);-webkit-touch-callout:default}
+#shot p{margin:0;color:#cdd5ea}
 #ring{position:absolute;left:0;top:0;width:0;height:0;pointer-events:auto;will-change:transform}
 .app{position:absolute;width:58px;height:58px;margin:-29px 0 0 -29px;min-height:0;padding:0;border-radius:50%;font-size:26px;border:2px solid rgba(255,255,255,.3);color:#fff;box-shadow:0 8px 24px rgba(0,0,0,.4);animation:pop .35s cubic-bezier(.2,1.4,.4,1) both}
 .app span{display:none;position:absolute;top:64px;left:50%;transform:translateX(-50%);font-size:12px;font-weight:600;white-space:nowrap;text-shadow:0 1px 4px #000}
@@ -124,12 +128,16 @@ button.sel{border-color:var(--acc);color:var(--acc)}
     <h3>Browser</h3>
     <div class="row"><input id="wurl" placeholder="Website or search" inputmode="url" autocomplete="off" autocapitalize="off"><button data-act="wOpenUrl">Open</button></div>
     <h3>Screens</h3>
-    <div class="row"><button data-act="recenter">Bring all here</button><button data-act="wx" id="bWx">Hide weather</button><button data-act="clearObj">Remove 3D objects</button><button data-act="skel">Hide hands</button><button data-act="swapLR">Swap left/right</button></div>
+    <div class="row"><button data-act="recenter">Bring all here</button><button data-act="wx" id="bWx">Hide weather</button><button data-act="clearObj">Remove 3D objects</button><button data-act="skel">Hide hands</button><button data-act="swapLR">Swap left/right</button><button data-act="resetLayout">Reset layout</button><button data-act="beep">Sound test</button></div>
     <h3>Play a YouTube link</h3>
     <div class="row"><input id="url" placeholder="Paste a YouTube link" inputmode="url" autocomplete="off"><button data-act="load">Play</button></div>
     <div class="row"><button data-act="close">Close menu</button></div>
   </div>
   <button id="menuBtn" data-act="menu">Menu</button>
+  <button id="shotBtn" class="hudb" data-act="snap" style="left:14px">📸</button>
+  <button id="sndBtn" class="hudb" data-act="sound" style="left:88px">🔊</button>
+  <div id="shot" hidden><img id="shotImg" alt="SK Vision snapshot"><p>Long-press the picture to save it to Photos</p>
+    <div class="row" style="justify-content:center"><button id="shareB">Share</button><button data-act="shotClose">Close</button></div></div>
 </div>
 
 <div id="start">
@@ -209,7 +217,7 @@ const vid = makePanel(`
   <div class="bar">
     <button data-act="back">−10s</button><button data-act="play" class="playB">Play</button><button data-act="fwd">+10s</button>
     <button data-act="mute" class="muteB">Sound on</button><button data-act="closer">Bigger</button><button data-act="farther">Smaller</button>
-  </div>`, 760, '', 1500);
+  </div>`, 760, '', 1950);
 const info = makePanel(`
   <h2>Hand controls</h2>
   <p><b>Point</b> your index finger at a button and hold still to click</p>
@@ -251,13 +259,13 @@ function stockOverview(){
 }
 let kText = '';
 const kShow = () => { q(kb, '.ktext').textContent = kText; };
-function front(o, yOff = 0, yaw = 0){ o.element.hidden = false; const d = flatFwd().applyAxisAngle(UP, yaw); d.y += yOff; place(o, d, o.userData.dist); }
+function front(o, yOff = 0, yaw = 0){ o.element.hidden = false; const d = fwd().applyAxisAngle(UP, yaw); d.y += yOff; place(o, d.normalize(), o.userData.dist); }
 const webHist = [];
 function openWeb(u, push = true){
   if (!/^https?:\/\//i.test(u)) u = /\.[a-z]{2,}(\/|$)/i.test(u) && !/\s/.test(u) ? 'https://' + u : 'https://en.m.wikipedia.org/w/index.php?search=' + encodeURIComponent(u);
   if (push) webHist.push(u);
   q(web, '.wf').src = u; q(web, '.wOpen').href = u; toast('Loading… if it stays blank, tap Open in Safari');
-  if (web.element.hidden){ web.element.hidden = false; place(web, flatFwd().applyAxisAngle(UP, -0.7), web.userData.dist); }
+  if (web.element.hidden) front(web);
 }
 const clock = makePanel(`<div class="clk"><b class="t">--:--</b><span class="d"></span></div>`, 330, 'clockp');
 const wx = makePanel(`<div class="wx"><div class="wxTop"><b class="wxT">--°</b><span class="wxI">⛅</span></div>
@@ -273,7 +281,7 @@ tickClock(); setInterval(tickClock, 5000);
 function place(o, dir, dist){ o.position.copy(dir).normalize().multiplyScalar(dist); o.lookAt(0, 0, 0); }
 function layout(){
   const f = flatFwd();
-  place(vid, f, vid.userData.dist);
+  place(vid, fwd(), vid.userData.dist);
   place(info, f.clone().applyAxisAngle(UP, -1.3), info.userData.dist);
   place(web, f.clone().applyAxisAngle(UP, -0.7), web.userData.dist);
   place(clock, f.clone().applyAxisAngle(UP, 0.6).add(new THREE.Vector3(0, .22, 0)), clock.userData.dist);
@@ -315,8 +323,9 @@ async function loadWeather(){
 let ytState = -1, ytTime = 0, muted = true;
 const yt = () => q(vid, '.yt');
 function ytCmd(func, args = []){ yt().contentWindow && yt().contentWindow.postMessage(JSON.stringify({event: 'command', func, args}), '*'); }
+let ytId = '';
 function loadYT(id){
-  const f = yt(); muted = true; ytState = -1; ytTime = 0;
+  ytId = id; const f = yt(); muted = true; ytState = -1; ytTime = 0;
   const origin = location.origin && location.origin !== 'null' ? '&origin=' + encodeURIComponent(location.origin) : '';
   f.onload = () => f.contentWindow.postMessage(JSON.stringify({event: 'listening', id: 1, channel: 'widget'}), '*');
   f.src = `https://www.youtube.com/embed/${id}?enablejsapi=1&playsinline=1&rel=0&mute=1${origin}`;
@@ -400,10 +409,11 @@ const MAKERS = [
   }]
 ];
 let nextObj = 0;
-function addObject(){
-  const [name, make] = MAKERS[nextObj++ % MAKERS.length];
-  const g = make(); g.userData.isRoot = true; g.userData.spin = true;
-  const n = objects.length, dir = fwd().applyAxisAngle(UP, ((n % 3) - 1) * .32); dir.y -= .12;
+function addObject(kind){
+  const k = kind === undefined ? nextObj++ % MAKERS.length : kind, [name, make] = MAKERS[k];
+  const g = make(); g.userData.isRoot = true; g.userData.spin = true; g.userData.kind = k;
+  if (kind !== undefined){ glScene.add(g); objects.push(g); return g; }
+  const n = objects.length, dir = fwd().applyAxisAngle(UP, ((n % 3) - 1) * .12);
   g.position.copy(dir.normalize()).multiplyScalar(850); g.scale.setScalar(.7); g.rotation.set(.3, 0, 0);
   glScene.add(g); objects.push(g); toast(`${name} added. Pinch + hold to spin it`);
 }
@@ -513,7 +523,7 @@ const APPS = [
   ['Maps', '📍', '#34a853', 'maps'], ['Keyboard', '⌨', '#6c7385', 'kb'], ['Draw', '✎', '#ff4f9a', 'draw'],
   ['Pop game', '🎈', '#ffb020', 'game'], ['3D', '🧊', '#14b8d6', 'obj'], ['Space', '✦', '#6b4cff', 'worldT'],
   ['Weather', '☀', '#f5a623', 'wxHere'], ['Instagram', '◎', '#d62976', 'ext', 'https://instagram.com'],
-  ['X', '𝕏', '#222', 'ext', 'https://x.com'], ['Stocks', '📈', '#0f9d58', 'stHere'], ['Netflix', 'N', '#e50914', 'ext', 'https://www.netflix.com'], ['Settings', '⚙', '#555b6e', 'menu']
+  ['X', '𝕏', '#222', 'ext', 'https://x.com'], ['Stocks', '📈', '#0f9d58', 'stHere'], ['Netflix', 'N', '#e50914', 'ext', 'https://www.netflix.com'], ['Snapshot', '📸', '#ff7a1a', 'snap'], ['Settings', '⚙', '#555b6e', 'menu']
 ];
 const ringEl = $('#ring');
 ringEl.innerHTML = APPS.map(([n, ic, c, a, u], i) => {
@@ -546,14 +556,20 @@ const acts = {
   ytHere: () => front(vid), webHere: () => { if (!webHist.length) openWeb('https://en.m.wikipedia.org/wiki/Main_Page'); front(web); },
   spotify: () => { openWeb('https://open.spotify.com/embed/playlist/37i9dQZF1DXcBWIGoYBM5M'); front(web); },
   maps: () => { openWeb('https://maps.google.com/maps?q=Coimbatore&output=embed'); front(web); },
-  kb: () => front(kb, -.38), wxHere: () => { front(wx, 0, .35); $('#bWx').textContent = 'Hide weather'; },
+  kb: () => front(kb, -.12), wxHere: () => { front(wx); $('#bWx').textContent = 'Hide weather'; },
   worldT: () => setWorld(world === 'room' ? 'space' : 'room'),
   ext: e => { const w = window.open(e.dataset.u, '_blank'); if (!w) toast('Tap that icon with your finger to open it (it leaves SK Vision)'); },
   key: e => { kText += e.dataset.k; kShow(); }, bksp: () => { kText = kText.slice(0, -1); kShow(); },
   kClear: () => { kText = ''; kShow(); }, kClose: () => { kb.element.hidden = true; },
-  kGo: () => { if (!kText.trim()) return toast('Type something first'); openWeb(kText.trim()); front(web, 0, -.5); },
+  kGo: () => { if (!kText.trim()) return toast('Type something first'); openWeb(kText.trim()); front(web); },
   kYT: () => { const id = parseId(kText); if (!id) return toast('Type or paste a YouTube link first'); loadYT(id); front(vid); toast('Tap the video once for sound'); },
   ringClose: () => hideRing(),
+  snap: () => snapshot(), shotClose: () => { $('#shot').hidden = true; },
+  sound: () => { ytCmd('unMute'); ytCmd('setVolume', [100]); ytCmd('playVideo'); muted = false; syncBtns(); toast('Sound on. Still silent? Tap the video, then its speaker icon'); },
+  beep: () => { try { const a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator(), g = a.createGain();
+      o.frequency.value = 660; g.gain.value = .25; o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + .4);
+      toast('Heard a beep? Then the phone is fine. If not: volume up, Silent mode off'); } catch { toast('Tap Sound test with your finger'); } },
+  resetLayout: () => { try { localStorage.removeItem(LKEY); } catch {} layout(); toast('Layout reset'); },
   stHere: () => { if (!q(stocks, '.stf').src) stockOverview(); front(stocks); },
   stSym: e => stockChart(e.dataset.s, e.dataset.n), stOverview: () => stockOverview(), stClose: () => { stocks.element.hidden = true; },
   kStock: () => { let t = kText.trim().toUpperCase().replace(/\s+/g, ''); if (!t) return toast('Type a stock symbol, like TATAMOTORS'); if (!t.includes(':')) t = 'NSE:' + t; stockChart(t, t.replace('NSE:', '')); front(stocks); },
@@ -783,6 +799,73 @@ function handle(dt){
   return hands.map(h => h[8]);   // fingertips, for the pop game
 }
 
+/* ---------- remember layout (saved on this phone) ---------- */
+const LKEY = 'skv-layout-v1';
+const NAMED = {vid, info, clock, wx, web, kb, stocks};
+let homeYaw = 0;
+const yawOf = v => Math.atan2(-v.x, -v.z);
+const rel = v => v.clone().applyAxisAngle(UP, -homeYaw).toArray().map(n => Math.round(n));
+const abs = a => new THREE.Vector3().fromArray(a).applyAxisAngle(UP, homeYaw);
+function saveLayout(){
+  try {
+    const L = {world, yt: ytId, web: webHist[webHist.length - 1] || '', st: q(stocks, '.stf').getAttribute('src') || '', panels: {}, objs: [], strokes: []};
+    for (const [k, o] of Object.entries(NAMED)) L.panels[k] = {p: rel(o.position), d: Math.round(o.userData.dist), h: !!o.element.hidden};
+    L.objs = objects.map(o => ({k: o.userData.kind, p: rel(o.position), s: +o.scale.x.toFixed(2), r: [+o.rotation.x.toFixed(2), +o.rotation.y.toFixed(2)]}));
+    L.strokes = strokes.slice(-60).map(s => ({c: s.c, pts: s.pts.map(rel)}));
+    localStorage.setItem(LKEY, JSON.stringify(L));
+  } catch {}
+}
+function restoreLayout(){
+  homeYaw = yawOf(flatFwd());
+  let L = null; try { L = JSON.parse(localStorage.getItem(LKEY) || 'null'); } catch {}
+  if (!L){ layout(); toast('Pinch Play to start, then tap 🔊 (bottom left) for sound'); return false; }
+  for (const [k, v] of Object.entries(L.panels || {})){
+    const o = NAMED[k]; if (!o || !v.p) continue;
+    o.userData.dist = v.d || o.userData.dist; o.position.copy(abs(v.p)); o.lookAt(0, 0, 0); o.element.hidden = !!v.h;
+  }
+  $('#bWx').textContent = wx.element.hidden ? 'Show weather' : 'Hide weather';
+  if (L.web){ webHist.push(L.web); q(web, '.wf').src = L.web; q(web, '.wOpen').href = L.web; }
+  if (L.st) q(stocks, '.stf').src = L.st;
+  if (L.yt && L.yt !== ytId) loadYT(L.yt);
+  for (const d of L.objs || []){ const g = addObject(d.k); g.position.copy(abs(d.p)); g.scale.setScalar(d.s || .7); g.rotation.set(d.r[0], d.r[1], 0); }
+  for (const s of L.strokes || []) strokes.push({c: s.c, pts: s.pts.map(abs)});
+  setWorld(L.world === 'space' ? 'space' : 'room');
+  toast('Welcome back. Layout restored. Pinch Play, then tap 🔊 for sound');
+  return true;
+}
+
+/* ---------- snapshot: room + screens + 3D + drawings in one picture ---------- */
+const PNAME = {vid: '▶ YouTube', info: 'Hand controls', clock: '', wx: '', web: '🌐 Browser', kb: '⌨ Keyboard', stocks: '📈 Stocks'};
+function snapshot(){
+  const c = document.createElement('canvas'); c.width = W * DPR; c.height = H * DPR;
+  const x = c.getContext('2d'); x.scale(DPR, DPR);
+  if (world === 'room' && cam.videoWidth){ const vw = cam.videoWidth, vh = cam.videoHeight, s = Math.max(W / vw, H / vh); x.drawImage(cam, (W - vw * s) / 2, (H - vh * s) / 2, vw * s, vh * s); }
+  else { x.drawImage(env, 0, 0, W, H); }
+  for (const [k, o] of Object.entries(NAMED)){
+    const el = o.element; if (el.hidden) continue;
+    const w = el.offsetWidth / 2, h = el.offsetHeight / 2;
+    const qd = [[-w, h], [w, h], [w, -h], [-w, -h]].map(([a, b]) => scrOf(o.localToWorld(new THREE.Vector3(a, b, 0))));
+    if (qd.some(p => p[2] > 1 || !isFinite(p[0]))) continue;
+    x.beginPath(); qd.forEach((p, i) => i ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1])); x.closePath();
+    x.fillStyle = 'rgba(18,20,28,.82)'; x.fill(); x.strokeStyle = 'rgba(255,255,255,.3)'; x.lineWidth = 1.5; x.stroke();
+    const cx = qd.reduce((a, p) => a + p[0], 0) / 4, cy = qd.reduce((a, p) => a + p[1], 0) / 4, pw = Math.hypot(qd[1][0] - qd[0][0], qd[1][1] - qd[0][1]);
+    const label = k === 'clock' ? q(clock, '.t').textContent : k === 'wx' ? `${q(wx, '.wxI').textContent} ${q(wx, '.wxT').textContent}` : PNAME[k];
+    x.fillStyle = '#fff'; x.font = `700 ${Math.max(12, Math.min(40, pw / 9))}px -apple-system,system-ui,sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillText(label, cx, cy);
+  }
+  gl.render(glScene, camera); x.drawImage($('#gl'), 0, 0, W, H);
+  x.drawImage(fxc, 0, 0, W, H); x.drawImage(hc, 0, 0, W, H);
+  x.fillStyle = 'rgba(0,0,0,.45)'; x.fillRect(W - 128, H - 40, 116, 28);
+  x.fillStyle = '#5ee0ff'; x.font = '700 15px -apple-system,system-ui,sans-serif'; x.textAlign = 'center'; x.fillText('SK Vision', W - 70, H - 25);
+  const url = c.toDataURL('image/jpeg', .9);
+  $('#shotImg').src = url; $('#shot').hidden = false; hideRing(); toggleMenu(false);
+  $('#shareB').onclick = async () => {
+    try { const blob = await (await fetch(url)).blob(), f = new File([blob], 'sk-vision.jpg', {type: 'image/jpeg'});
+      if (navigator.canShare && navigator.canShare({files: [f]})) await navigator.share({files: [f], title: 'SK Vision'}); else toast('Long-press the picture to save it');
+    } catch {}
+  };
+}
+
 /* ---------- main loop ---------- */
 let prev = performance.now();
 function loop(now){
@@ -826,9 +909,10 @@ $('#go').addEventListener('click', async () => {
   st('Loading hand tracking (about 8 MB)…');
   try { await loadHands(st); } catch { toast('Hand tracking failed to load. Finger taps still work'); }
   $('#start').remove();
-  loadYT('aqz-KE-bpKQ'); loadWeather(); setTimeout(() => toast('Pinch Play to start. For sound, tap Unmute on the video with your finger once'), 1500); setInterval(loadWeather, 15 * 60 * 1000);
+  loadYT('aqz-KE-bpKQ'); loadWeather(); setInterval(loadWeather, 15 * 60 * 1000);
   layout(); requestAnimationFrame(loop);
-  setTimeout(layout, 400);
+  addEventListener('pagehide', saveLayout); document.addEventListener('visibilitychange', () => { if (document.hidden) saveLayout(); });
+  setTimeout(() => { restoreLayout(); setInterval(saveLayout, 3000); }, 450);
   if (!motionOK) toast('Motion is off, so things will not stay put');
 });
 }

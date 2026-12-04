@@ -65,6 +65,8 @@ button.flash{transform:scale(.92);background:var(--acc);color:#001018}
 #shot{pointer-events:auto;position:absolute;inset:0;background:rgba(0,0,0,.88);display:grid;place-content:center;gap:12px;padding:24px;text-align:center;z-index:3}
 #shot img{max-width:84vw;max-height:66vh;border-radius:18px;border:1px solid rgba(255,255,255,.3);-webkit-touch-callout:default}
 #shot p{margin:0;color:#cdd5ea}
+.pctl{position:absolute;top:-92px;right:10px;display:flex;gap:12px}
+.pctl button{width:80px;min-height:80px;padding:0;font-size:40px;background:var(--glass)}
 #flatBar{top:auto;bottom:max(92px,calc(env(safe-area-inset-bottom) + 84px))}
 #ring{position:absolute;left:0;top:0;width:0;height:0;pointer-events:auto;will-change:transform}
 .app{position:absolute;width:58px;height:58px;margin:-29px 0 0 -29px;min-height:0;padding:0;border-radius:50%;font-size:26px;border:2px solid rgba(255,255,255,.3);color:#fff;box-shadow:0 8px 24px rgba(0,0,0,.4);animation:pop .35s cubic-bezier(.2,1.4,.4,1) both}
@@ -132,6 +134,8 @@ button.sel{border-color:var(--acc);color:var(--acc)}
     <div class="row"><input id="wurl" placeholder="Website or search" inputmode="url" autocomplete="off" autocapitalize="off"><button data-act="wOpenUrl">Open</button></div>
     <h3>Screens</h3>
     <div class="row"><button data-act="recenter">Bring all here</button><button data-act="wx" id="bWx">Hide weather</button><button data-act="clearObj">Remove 3D objects</button><button data-act="skel">Hide hands</button><button data-act="swapLR">Swap left/right</button><button data-act="resetLayout">Reset layout</button><button data-act="beep">Sound test</button></div>
+    <h3>Drawings</h3>
+    <div class="row"><button data-act="clearDraw">Clear drawings</button><button data-act="keepDraw" id="bKeep">Keep drawings: Off</button></div>
     <h3>Play a YouTube link</h3>
     <div class="row"><input id="url" placeholder="Paste a YouTube link" inputmode="url" autocomplete="off"><button data-act="load">Play</button></div>
     <div class="row"><button data-act="close">Close menu</button></div>
@@ -624,8 +628,10 @@ const acts = {
   obj: () => { addObject(); toggleMenu(false); },
   clearObj: () => { objects.forEach(o => glScene.remove(o)); objects.length = 0; },
   col: e => { penColor = e.dataset.c; document.querySelectorAll('.sw').forEach(b => b.classList.toggle('sel', b === e)); },
+  pBig: e => resizeP(e.closest('.panel')._obj, 0.85), pSmall: e => resizeP(e.closest('.panel')._obj, 1.18),
+  keepDraw: e => { keepDraw = !keepDraw; try { localStorage.setItem('skv-keepdraw', keepDraw ? '1' : ''); } catch {} e.textContent = 'Keep drawings: ' + (keepDraw ? 'On' : 'Off'); },
   penMode: e => { penLine = !penLine; e.textContent = penLine ? '／ Line' : '✎ Free'; toast(penLine ? 'Line: pinch at start, move, let go at end' : 'Free drawing'); },
-  undo: () => strokes.pop(), clearDraw: () => { strokes.length = 0; },
+  undo: () => strokes.pop(), clearDraw: () => { strokes.length = 0; toast('Drawings cleared'); },
   exitMode: () => setMode('ui')
 };
 function run(b){
@@ -861,7 +867,9 @@ function handle(dt){
 
 /* ---------- remember layout (saved on this phone) ---------- */
 const LKEY = 'skv-layout-v1';
+let keepDraw = false; try { keepDraw = localStorage.getItem('skv-keepdraw') === '1'; } catch {}
 const NAMED = {vid, info, clock, wx, web, kb, stocks, sp};
+for (const o of panels) if (o !== vid) o.element.insertAdjacentHTML('beforeend', '<div class="pctl"><button data-act="pSmall" aria-label="Smaller">−</button><button data-act="pBig" aria-label="Bigger">+</button></div>');
 let homeYaw = 0;
 const yawOf = v => Math.atan2(-v.x, -v.z);
 const rel = v => v.clone().applyAxisAngle(UP, -homeYaw).toArray().map(n => Math.round(n));
@@ -872,7 +880,7 @@ function saveLayout(){
     for (const [k, o] of Object.entries(NAMED)) L.panels[k] = {p: rel(o.position), d: Math.round(o.userData.dist), h: !!o.element.hidden};
     L.objs = objects.map(o => ({k: o.userData.kind, p: rel(o.position), s: +o.scale.x.toFixed(2), r: [+o.rotation.x.toFixed(2), +o.rotation.y.toFixed(2)]}));
     const keyOf = o => Object.keys(NAMED).find(k => NAMED[k] === o);
-    L.strokes = strokes.slice(-80).map(s => s.panel ? {c: s.c, on: keyOf(s.panel), pts: s.pts.map(v => v.toArray().map(n => Math.round(n)))} : {c: s.c, pts: s.pts.map(rel)});
+    L.strokes = !keepDraw ? [] : strokes.slice(-80).map(s => s.panel ? {c: s.c, on: keyOf(s.panel), pts: s.pts.map(v => v.toArray().map(n => Math.round(n)))} : {c: s.c, pts: s.pts.map(rel)});
     localStorage.setItem(LKEY, JSON.stringify(L));
   } catch {}
 }
@@ -890,7 +898,8 @@ function restoreLayout(){
   if (!sp.element.hidden) spInit();
   if (L.yt && L.yt !== ytId) loadYT(L.yt);
   for (const d of L.objs || []){ const g = addObject(d.k); g.position.copy(abs(d.p)); g.scale.setScalar(d.s || .7); g.rotation.set(d.r[0], d.r[1], 0); }
-  for (const s of L.strokes || []){ if (s.on){ if (NAMED[s.on]) strokes.push({c: s.c, panel: NAMED[s.on], pts: s.pts.map(a => new THREE.Vector3().fromArray(a))}); } else strokes.push({c: s.c, pts: s.pts.map(abs)}); }
+  $('#bKeep').textContent = 'Keep drawings: ' + (keepDraw ? 'On' : 'Off');
+  if (keepDraw) for (const s of L.strokes || []){ if (s.on){ if (NAMED[s.on]) strokes.push({c: s.c, panel: NAMED[s.on], pts: s.pts.map(a => new THREE.Vector3().fromArray(a))}); } else strokes.push({c: s.c, pts: s.pts.map(abs)}); }
   setWorld(L.world === 'space' ? 'space' : 'room');
   toast('Welcome back. Layout restored. Pinch Play, then tap 🔊 for sound');
   return true;

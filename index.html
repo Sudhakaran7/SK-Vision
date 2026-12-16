@@ -172,14 +172,14 @@ const $ = s => document.querySelector(s);
 const cam = $('#cam'), env = $('#env'), hc = $('#hands'), fxc = $('#fx');
 const hx = hc.getContext('2d'), ex = env.getContext('2d'), fx = fxc.getContext('2d');
 let W = innerWidth, H = innerHeight;
-const DPR = Math.min(devicePixelRatio || 1, 2);
+const DPR = Math.min(devicePixelRatio || 1, 1.5);
 const UP = new THREE.Vector3(0, 1, 0);
 
 /* ---------- renderers: CSS3D for screens, WebGL for 3D objects ---------- */
 const camera = new THREE.PerspectiveCamera(66, W / H, 1, 20000);
 const scene = new THREE.Scene(), glScene = new THREE.Scene();
 const css = new CSS3DRenderer(); $('#world').appendChild(css.domElement);
-const gl = new THREE.WebGLRenderer({canvas: $('#gl'), alpha: true, antialias: true});
+const gl = new THREE.WebGLRenderer({canvas: $('#gl'), alpha: true, antialias: false, powerPreference: 'high-performance'});
 gl.setPixelRatio(DPR); gl.setClearColor(0x000000, 0);
 glScene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.6));
 const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(800, 1600, 900); glScene.add(sun);
@@ -198,12 +198,27 @@ let ori = null, motionOK = false;
 const qT = new THREE.Quaternion(), qz = new THREE.Quaternion(), E = new THREE.Euler();
 const q1 = new THREE.Quaternion(-Math.SQRT1_2, 0, 0, Math.SQRT1_2), Z = new THREE.Vector3(0, 0, 1);
 addEventListener('deviceorientation', e => { if (e.alpha != null) ori = e; });
+const look = {yaw: 0, pitch: 0, on: false, x: 0, y: 0};
+const lookBy = (dy, dp) => { look.yaw += dy; look.pitch = Math.max(-1.2, Math.min(1.2, look.pitch + dp)); };
+addEventListener('keydown', e => {
+  if (e.target.closest && e.target.closest('input,textarea')) return;
+  const k = e.key;
+  if (k === 'ArrowLeft') lookBy(.07, 0); else if (k === 'ArrowRight') lookBy(-.07, 0);
+  else if (k === 'ArrowUp') lookBy(0, .05); else if (k === 'ArrowDown') lookBy(0, -.05);
+  else if (k === 'h' || k === 'H'){ handsPaused = !handsPaused; if (handsPaused) res = null; toast(handsPaused ? 'Hand tracking off (faster). Use the mouse. Press H to turn it back on' : 'Hand tracking on'); return; }
+  else if (k === 'f' || k === 'F'){ document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {}); return; }
+  else return;
+  e.preventDefault();
+});
 function updCam(){
   if (ori){
     const d = Math.PI / 180, so = ((screen.orientation && screen.orientation.angle) || window.orientation || 0) * d;
     E.set(ori.beta * d, ori.alpha * d, -ori.gamma * d, 'YXZ');
     qT.setFromEuler(E); qT.multiply(q1); qT.multiply(qz.setFromAxisAngle(Z, -so));
     if (camera.quaternion.angleTo(qT) > 0.004) camera.quaternion.slerp(qT, 0.4);
+  } else {   // laptop: no motion sensor, look around with the mouse or arrow keys
+    qT.setFromEuler(E.set(look.pitch, look.yaw, 0, 'YXZ'));
+    if (camera.quaternion.angleTo(qT) > 0.0005) camera.quaternion.slerp(qT, 0.35);
   }
   camera.updateMatrixWorld();
 }
@@ -745,20 +760,29 @@ document.addEventListener('pointerdown', e => {
   if (e.target.closest('[data-act],input,iframe,#menu,.tbar')) return;
   const p = e.target.closest('.panel');
   if (p) startDrag('panel', p._obj, e.clientX, e.clientY);
-  else { const o = objAt(e.clientX, e.clientY); if (!o) return; startDrag('obj', o, e.clientX, e.clientY); }
+  else {
+    const o = objAt(e.clientX, e.clientY);
+    if (!o){ if (!ori && mode === 'ui' && !e.target.closest('#hud,#start,#shot')){ look.on = true; look.x = e.clientX; look.y = e.clientY; e.preventDefault(); } return; }
+    startDrag('obj', o, e.clientX, e.clientY);
+  }
   touchDrag = true; e.preventDefault();
 });
-document.addEventListener('pointermove', e => { if (drag && touchDrag) dragTo(e.clientX, e.clientY); });
-document.addEventListener('pointerup', () => { if (touchDrag){ endDrag(); touchDrag = false; } });
+document.addEventListener('pointermove', e => {
+  if (look.on){ lookBy((e.clientX - look.x) * .003, (e.clientY - look.y) * .003); look.x = e.clientX; look.y = e.clientY; }
+  if (drag && touchDrag) dragTo(e.clientX, e.clientY);
+});
+document.addEventListener('pointerup', () => { look.on = false; if (touchDrag){ endDrag(); touchDrag = false; } });
 
 /* ---------- hand tracking ---------- */
 let hl = null, res = null, lastT = -1, frames = 0, fps = 0, fpsT = performance.now();
 const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
 const PALM = [0, 1, 5, 9, 13, 17];
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+let mirror = false;   // true on a front/laptop camera: show it like a mirror
 function toScr(p){
   const vw = cam.videoWidth, vh = cam.videoHeight, s = Math.max(W / vw, H / vh);
-  return [p.x * vw * s + (W - vw * s) / 2, p.y * vh * s + (H - vh * s) / 2];
+  const x = p.x * vw * s + (W - vw * s) / 2;
+  return [mirror ? W - x : x, p.y * vh * s + (H - vh * s) / 2];
 }
 async function loadHands(st){
   const base = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
@@ -769,11 +793,19 @@ async function loadHands(st){
   try { hl = await HandLandmarker.createFromOptions(files, opts('GPU')); }
   catch { st('GPU busy, using CPU…'); hl = await HandLandmarker.createFromOptions(files, opts('CPU')); }
 }
-let handsPaused = false;
+let handsPaused = false, lastRun = 0, gap = 45;
+const small = document.createElement('canvas'), smx = small.getContext('2d');   // tracking runs on a small copy of the frame
 function track(now){
-  if (handsPaused || !hl || cam.readyState < 2 || cam.currentTime === lastT) return;
+  if (handsPaused || !hl || cam.readyState < 2 || cam.currentTime === lastT || now - lastRun < gap) return;
+  lastRun = now;
   lastT = cam.currentTime;
-  try { res = hl.detectForVideo(cam, now); frames++; } catch {}
+  const k = Math.min(1, 480 / cam.videoWidth), sw = Math.round(cam.videoWidth * k), sh = Math.round(cam.videoHeight * k);
+  if (small.width !== sw || small.height !== sh){ small.width = sw; small.height = sh; }
+  try {
+    smx.drawImage(cam, 0, 0, sw, sh);
+    const t0 = performance.now(); res = hl.detectForVideo(small, now); frames++;
+    gap = Math.min(250, Math.max(45, (performance.now() - t0) * 2.5));   // slow device: track less often so the page stays smooth
+  } catch {}
 }
 
 const cur = {x: 0, y: 0, on: false};
@@ -991,7 +1023,7 @@ const PNAME = {vid: '▶ YouTube', info: 'Hand controls', clock: '', wx: '', web
 function snapshot(){
   const c = document.createElement('canvas'); c.width = W * DPR; c.height = H * DPR;
   const x = c.getContext('2d'); x.scale(DPR, DPR);
-  if (world === 'room' && cam.videoWidth){ const vw = cam.videoWidth, vh = cam.videoHeight, s = Math.max(W / vw, H / vh); x.drawImage(cam, (W - vw * s) / 2, (H - vh * s) / 2, vw * s, vh * s); }
+  if (world === 'room' && cam.videoWidth){ const vw = cam.videoWidth, vh = cam.videoHeight, s = Math.max(W / vw, H / vh); x.save(); if (mirror){ x.translate(W, 0); x.scale(-1, 1); } x.drawImage(cam, (W - vw * s) / 2, (H - vh * s) / 2, vw * s, vh * s); x.restore(); }
   else { x.drawImage(env, 0, 0, W, H); }
   for (const [k, o] of Object.entries(NAMED)){
     const el = o.element; if (el.hidden) continue;
@@ -1019,7 +1051,7 @@ function snapshot(){
 }
 
 /* ---------- main loop ---------- */
-let prev = performance.now();
+let prev = performance.now(), had3D = true;
 function loop(now){
   const dt = Math.min(.1, (now - prev) / 1000); prev = now;
   updCam(); track(now);
@@ -1028,11 +1060,13 @@ function loop(now){
   updGame(dt, tips); animObjects(dt, now / 1000);
   if (world === 'space') drawEnv();
   drawFx(dt);
-  gl.render(glScene, camera); if (!flatO) css.render(scene, camera);
+  const has3D = glScene.children.length > 2;   // 2 = just the lights
+  if (has3D || had3D) gl.render(glScene, camera); had3D = has3D;
+  if (!flatO) css.render(scene, camera);
   if (now - fpsT > 1000){
     fps = frames; frames = 0; fpsT = now;
     $('#dot').classList.toggle('ok', tips.length > 0);
-    $('#chipT').textContent = (hl ? (sides ? 'Hands: ' + sides : 'Show your hand') + ` · ${fps} fps` : 'Hands off') + (motionOK && ori ? ' · Motion on' : ' · Motion off');
+    $('#chipT').textContent = (hl ? (sides ? 'Hands: ' + sides : 'Show your hand') + ` · ${fps} fps` : 'Hands off') + (motionOK && ori ? ' · Motion on' : ori ? ' · Motion off' : ' · Drag to look');
   }
   requestAnimationFrame(loop);
 }
@@ -1055,6 +1089,9 @@ $('#go').addEventListener('click', async () => {
     st('Opening camera…');
     const s = await navigator.mediaDevices.getUserMedia({audio: false, video: {facingMode: {ideal: 'environment'}, width: {ideal: 1280}, height: {ideal: 720}}});
     cam.srcObject = s; await cam.play();
+    const fm = (s.getVideoTracks()[0].getSettings() || {}).facingMode;
+    mirror = fm ? fm === 'user' : !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    cam.style.transform = mirror ? 'scaleX(-1)' : '';
   } catch {
     st('Camera blocked. Open this link in Safari and allow camera access.'); $('#go').disabled = false; return;
   }
@@ -1066,6 +1103,7 @@ $('#go').addEventListener('click', async () => {
   addEventListener('pagehide', saveLayout); document.addEventListener('visibilitychange', () => { if (document.hidden) saveLayout(); });
   setTimeout(() => { restoreLayout(); setInterval(saveLayout, 3000); }, 450);
   if (!motionOK) toast('Motion is off, so things will not stay put');
+  setTimeout(() => { if (!ori) toast('Laptop mode: drag empty space or use arrow keys to look around · H = hands on/off · F = full screen'); }, 1500);
 });
 }
 </script>
